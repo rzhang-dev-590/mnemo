@@ -1,6 +1,6 @@
 name: docker-build
 
-# Build a multi-arch image and push it to Docker Hub.
+# Build a multi-arch image and push it to GitHub Container Registry.
 # Triggered by pushes to main, version tags (v0.1.0), or manually from the Actions tab.
 on:
   push:
@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: read
+  packages: write
 
 jobs:
   push:
@@ -22,13 +23,14 @@ jobs:
 
       - uses: docker/login-action@v3
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ${{ secrets.DOCKERHUB_USERNAME }}/mnemo
+          images: ghcr.io/${{ github.repository }}
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
