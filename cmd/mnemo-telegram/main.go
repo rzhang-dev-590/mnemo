@@ -1,5 +1,5 @@
 // Command mnemo-telegram is a Telegram frontend for a mnemo server. It talks to mnemo only through its HTTP client API,
-// so the server needs no Telegram settings: leave TELEGRAM_TOKEN empty there and run this next to it.
+// so the server needs no Telegram settings; run this next to it.
 //
 //	TELEGRAM_TOKEN      bot token (required)
 //	ALLOWED_USER_IDS    comma-separated Telegram user IDs allowed to talk to the bot (required)

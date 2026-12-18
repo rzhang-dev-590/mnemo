@@ -6,7 +6,7 @@
 
 ## 中文
 
-自托管的 Telegram 机器人，目标是在有限的上下文下让大模型的人设保持连续：用本地检索式长期记忆和风格锚点代替整段历史回放。Go 编写，**零第三方依赖**，单个静态二进制，换模型后记忆可延续，同时提供 OpenAI 兼容 API。
+自托管的对话引擎（agent harness），目标是在有限的上下文下让大模型的人设保持连续：用本地检索式长期记忆和风格锚点代替整段历史回放。Go 编写，**零第三方依赖**，单个静态二进制，换模型后记忆可延续，同时提供 OpenAI 兼容 API。
 后端可以是任意 OpenAI 兼容接口（DeepSeek API、本地 llama.cpp / vLLM 的 Qwen 等）；记忆全部存在本地，按检索注入，而不是每轮回放全部历史。
 
 ### 特性
@@ -20,18 +20,17 @@
 
 ### 快速开始（Docker）
 ```bash
-cp .env.example .env     # 填 TELEGRAM_TOKEN（@BotFather 给的 bot token）、LLM_*、EMBED_*
+cp .env.example .env     # 填 API_ADDR、API_KEY、LLM_*、EMBED_*
 docker compose up -d --build
 docker compose logs -f mnemo
 ```
-`ALLOWED_USER_IDS` 先留空：给 bot 发一句话，它会回你的数字 ID，填回 `.env` 后 `docker compose up -d`。
-没有入站端口（Telegram 长轮询，仅出站）。
+启动后打开 `http://127.0.0.1:8088/` 就是内置网页。要用 Telegram，见文末「Telegram 前端」（独立程序）。
 
 ### 不用 Docker 直接运行
 程序是单个静态二进制，不依赖 Docker：
 ```bash
 make build                                   # 需要 Go ≥ 1.22，产物 bin/mnemo
-cp .env.example .env                         # 填 TELEGRAM_TOKEN、LLM_*、EMBED_* 等
+cp .env.example .env                         # 填 API_ADDR、API_KEY、LLM_*、EMBED_* 等
 set -a; source .env; set +a                  # 程序不会自己读 .env，要先导入环境变量
 export DATA_DIR=$PWD/data CONFIG_DIR=$PWD/config
 mkdir -p "$DATA_DIR" "$CONFIG_DIR"
@@ -59,7 +58,7 @@ WantedBy=multi-user.target
 （systemd 单元只是参考写法，未实测。）
 
 ### HTTP API：把它当“本地模型”接任意前端
-设 `API_ADDR=:8088` 和 `API_KEY=<随机长串>` 后，服务同时提供 OpenAI 兼容接口（此时 `TELEGRAM_TOKEN` 可省略，纯 API 模式）：
+设 `API_ADDR=:8088` 和 `API_KEY=<随机长串>` 后，服务提供 OpenAI 兼容接口和下面的客户端 API（`API_ADDR`/`API_KEY` 是必填：所有前端都通过它接入）：
 
 | 接口 | 说明 |
 |---|---|
@@ -70,7 +69,7 @@ WantedBy=multi-user.target
 | `GET /healthz` | 无需鉴权 |
 
 - 前端里填：Base URL `http://<host>:8088/v1`，Key = `API_KEY`，模型 `mnemo`。
-- 默认会话与 Telegram 白名单里最小的用户 ID 共用，因此**网页端和 Telegram 共享同一份记忆与历史**；用请求头 `X-Mnemo-Chat: <名字>`（或 `user` 字段）可开独立会话。
+- 默认会话由 `DEFAULT_CHAT` 指定（不设则取 `ALLOWED_USER_IDS` 里最小的 ID，再不然是 1）；把它设成你的 Telegram 用户 ID，**网页端和 Telegram 就共享同一份记忆与历史**；用请求头 `X-Mnemo-Chat: <名字>`（或 `user` 字段）可开独立会话。
 - 图片：支持 `image_url` 的 base64 `data:` URL；**不会代为抓取远程 URL**。
 - 流式是“生成完整回复后分块回放”（保证记忆写入一致），首字延迟等于整条回复的生成时间。
 - 默认只绑定本机回环（compose 里 `API_BIND`）；对外暴露请放在反向代理/VPN 后并启用 TLS。
@@ -112,7 +111,7 @@ server:
 - `GET /v1/backends?chat=…`、`PUT /v1/backends?chat=…` `{"name":"…"}`：列出可用的对话模型、为这个会话选择模型（见「多个模型」）。
 - `GET /v1/commands`：聊天命令列表（`[{command, description}]`），客户端可据此做菜单；用 `POST /v1/command` 运行。
 - `GET /v1/tasks?chat=…&closed=1`、`POST /v1/tasks` `{"title","goal"?,"steps"?,"report_every_minutes"?}`、`PATCH /v1/tasks/{id}` `{"status"?,"note"?,"add_steps"?,"done_steps"?,"report_every_minutes"?}`：查看、创建、修改这个会话的任务。规则与模型的 `task_*` 工具相同，被拒绝的修改返回 422 和原因。网页右上角的「任务」按钮就是它的界面。
-- `POST /v1/trigger`：`chat` 填 Telegram 用户 ID 就发到 Telegram；填字符串 key（或用头/查询参数）就在该 API 会话里跑，结果和文件走上面的事件流与下载。
+- `POST /v1/trigger`：`chat` 填数字（会话号，如 Telegram 用户 ID）或字符串 key（或用头/查询参数）；不填则用默认会话。结果和文件走上面的事件流与下载，所有跟随该会话的前端（包括 Telegram）都会收到。
 - `/v1/chat/completions` 返回真实的 `usage`（含缓存命中/未命中与推理 token）。
 - 工具调用的完整记录（参数、结果、每轮如何结束）写在数据目录的 `toolcalls.jsonl`，提示词里只留简短的“执行记录”。
 
@@ -132,7 +131,7 @@ PLUGIN_TIMEOUT=180                         # 单次工具调用的秒数
 
 启动时 mnemo 向每个服务 `GET /v1/tools` 获取工具清单并交给模型；模型调用时转发为 `POST /v1/tools/{name}`。工具返回的文件在 Telegram 里作为文档/图片发送；通过 OpenAI 兼容 API 访问时没有文件通道，文件会被丢弃，并告知模型。服务暂时连不上不影响对话，之后每分钟重试一次；`/plugins` 查看状态，`/plugins reload` 立即重新发现。协议（几十行就能实现）与官方插件服务见 [mnemo-plugin](https://github.com/rzhang-dev-590/mnemo-plugin)。工具名不能与内置的 `web_search` / `web_fetch` 重名。
 
-**收文件**：你在 Telegram 里发来的非图片文件（压缩包、源码、PDF 等，最大 20 MB）会被下载并转发给插件（`POST {base}/v1/files`，返回 404 表示该服务不收文件，就问下一个）。mnemo-plugin 在启用 `dev_exec` 时会把文件存进开发容器的 `inbox/`，mnemo 立刻回一条 `📥 已保存…` 作为回执，并把保存路径连同你的说明（caption）交给模型，它就能用 `dev_exec` 解压、整理、运行。图片仍然走读图，不受影响。
+**收文件**：你从前端（网页、Telegram）发来的非图片文件（压缩包、源码、PDF 等，最大 20 MB）会被下载并转发给插件（`POST {base}/v1/files`，返回 404 表示该服务不收文件，就问下一个）。mnemo-plugin 在启用 `dev_exec` 时会把文件存进开发容器的 `inbox/`，mnemo 立刻回一条 `📥 已保存…` 作为回执，并把保存路径连同你的说明（caption）交给模型，它就能用 `dev_exec` 解压、整理、运行。图片仍然走读图，不受影响。
 
 **事件通知**（默认关闭）：插件可以知道对话里发生了什么（例如沉默跟进要在用户发消息时重置计时）。必须**双方同意**才会发送：运营者在 `PLUGIN_EVENTS` 里放行事件类型（留空 = 全部不发；`true` = 全部；或逗号分隔的列表，如 `user_message,turn_done`），并且插件服务在 `GET /v1/tools` 的返回里自己声明想要哪些：`{"tools":[…],"events":["user_message","turn_done"]}`。没声明的插件什么也收不到，老插件不受影响。每个事件是一次 `POST {base}/v1/events`（同一个 Bearer 令牌）：`{"type":"turn_done","chat":123,"channel":"telegram","at":"<RFC3339>","tz":"…","data":{…}}`，返回 2xx 或 404 都算正常。目前有三种：`user_message`（白名单用户发来了消息，`data.kind` 为 text/voice/image/file/command，在这一轮开始之前发出）、`turn_done`（一轮结束且回复已发出，`data.origin` 为 user/scheduled，`data.replied` 表示是否真的说了话）、`startup`（mnemo 启动并发现插件之后发一次）。消息正文永远不会发给插件。同一个插件的事件按顺序逐个投递；某个插件慢或挂了只会推迟它自己的事件（最多缓存 64 条，更早的丢弃），不会拖慢回复，也不会影响其他插件。
 
@@ -142,7 +141,7 @@ PLUGIN_TIMEOUT=180                         # 单次工具调用的秒数
 
 模型有三个内置工具：`task_create`、`task_update`、`task_list`，用来登记要花不止一轮才能做完的事。任务写在数据目录的 `tasks.jsonl`（只追加），未完成的任务会出现在每一轮提示词的 `[进行中的任务]` 里，所以被打断、重启甚至隔几天也能接着做。规则由代码保证，不靠提示词：步骤没做完不能标 `done`，不存在的步骤序号会被拒绝，别的会话改不了你的任务，被拒绝的调用会如实记入工具日志。
 
-- 汇报：任务带 `report_every_minutes` 时，到点会自动起一轮让模型对照任务记录汇报进度（Telegram 会话发到 Telegram，API 会话出现在事件流上）。
+- 汇报：任务带 `report_every_minutes` 时，到点会自动起一轮让模型对照任务记录汇报进度（出现在该会话的事件流上，所有前端都能收到）。
 - 自动续做：`TASK_AUTORESUME=true` 时，一轮因工具次数用完或出错被打断，会自动接着做未完成的任务，最多连续 `TASK_MAX_RESUMES`（默认 2）次；模型改变任务状态后计数清零。默认关闭，因为会多花 token。
 - `TASKS_ENABLED=false` 关闭这些工具。
 
@@ -229,7 +228,7 @@ MIT
 
 ## English
 
-A self-hosted Telegram bot that aims to keep an LLM persona consistent under a limited context window, using local retrieval-based long-term memory and style anchors instead of replaying the whole history. Written in Go with **zero third-party dependencies**, shipped as a single static binary. Memory survives model swaps, and the service also exposes an OpenAI-compatible API.
+A self-hosted conversation engine (agent harness) that aims to keep an LLM persona consistent under a limited context window, using local retrieval-based long-term memory and style anchors instead of replaying the whole history. Written in Go with **zero third-party dependencies**, shipped as a single static binary. Memory survives model swaps, and the service also exposes an OpenAI-compatible API.
 The backend can be any OpenAI-compatible endpoint (DeepSeek API, Qwen on local llama.cpp / vLLM, etc.). All memory is stored locally and injected by retrieval every turn.
 
 ### Features
@@ -244,18 +243,17 @@ The backend can be any OpenAI-compatible endpoint (DeepSeek API, Qwen on local l
 
 ### Quick start (Docker)
 ```bash
-cp .env.example .env     # fill TELEGRAM_TOKEN (the bot token from @BotFather), LLM_*, EMBED_*
+cp .env.example .env     # fill API_ADDR, API_KEY, LLM_*, EMBED_*
 docker compose up -d --build
 docker compose logs -f mnemo
 ```
-Leave `ALLOWED_USER_IDS` empty at first: send the bot any message, it replies with your numeric ID. Put it in `.env`, then `docker compose up -d`.
-No inbound ports are needed (Telegram long polling, outbound only).
+Then open `http://127.0.0.1:8088/` for the built-in web page. For Telegram see "Telegram frontend" below (a separate program).
 
 ### Running without Docker
 The program is a single static binary and does not need Docker:
 ```bash
 make build                                   # needs Go ≥ 1.22, produces bin/mnemo
-cp .env.example .env                         # fill TELEGRAM_TOKEN, LLM_*, EMBED_*, ...
+cp .env.example .env                         # fill API_ADDR, API_KEY, LLM_*, EMBED_*, ...
 set -a; source .env; set +a                  # the program does not read .env itself; export the variables first
 export DATA_DIR=$PWD/data CONFIG_DIR=$PWD/config
 mkdir -p "$DATA_DIR" "$CONFIG_DIR"
@@ -283,7 +281,7 @@ WantedBy=multi-user.target
 (The systemd unit is a reference only and has not been tested.)
 
 ### HTTP API: use it as a "local model" for any frontend
-Set `API_ADDR=:8088` and `API_KEY=<long random string>` and the service also exposes an OpenAI-compatible API (`TELEGRAM_TOKEN` may then be omitted for API-only mode):
+Set `API_ADDR=:8088` and `API_KEY=<long random string>` and the service exposes an OpenAI-compatible API and the client API below (`API_ADDR`/`API_KEY` are required: every frontend connects through them):
 
 | Endpoint | Notes |
 |---|---|
@@ -294,7 +292,7 @@ Set `API_ADDR=:8088` and `API_KEY=<long random string>` and the service also exp
 | `GET /healthz` | No auth required |
 
 - In your frontend: Base URL `http://<host>:8088/v1`, Key = `API_KEY`, model `mnemo`.
-- The default conversation is shared with the smallest user ID in the Telegram allowlist, so **the web frontend and Telegram share the same memory and history**. Use the header `X-Mnemo-Chat: <name>` (or the `user` field) to open a separate conversation.
+- The default conversation is `DEFAULT_CHAT` (else the smallest `ALLOWED_USER_IDS` entry, else 1); set it to your Telegram user ID and **the web frontend and Telegram share the same memory and history**. Use the header `X-Mnemo-Chat: <name>` (or the `user` field) to open a separate conversation.
 - Images: base64 `data:` URLs in `image_url` are supported. **Remote URLs are never fetched on your behalf.**
 - Streaming replays the finished reply in chunks (this keeps memory writes consistent), so time to first token equals the time to generate the whole reply.
 - Binds to loopback only by default (`API_BIND` in compose). To expose it, put it behind a reverse proxy or VPN with TLS.
@@ -336,7 +334,7 @@ Any frontend (a web page, a script, a separate Telegram client) can send a messa
 - `GET /v1/backends?chat=…`, `PUT /v1/backends?chat=…` `{"name":"…"}`: list the chat models and choose one for the conversation (see "Several models").
 - `GET /v1/commands`: the chat commands (`[{command, description}]`) for a client menu; run one with `POST /v1/command`.
 - `GET /v1/tasks?chat=…&closed=1`, `POST /v1/tasks` `{"title","goal"?,"steps"?,"report_every_minutes"?}`, `PATCH /v1/tasks/{id}` `{"status"?,"note"?,"add_steps"?,"done_steps"?,"report_every_minutes"?}`: list, create and change the conversation's tasks. The rules are those of the model's `task_*` tools; a refused change returns 422 with the reason. The "任务" button in the web page is its UI.
-- `POST /v1/trigger`: a Telegram user ID in `chat` sends the result to Telegram; a string key (or the header / query parameter) runs it in that API conversation, with the result and files on the stream and download endpoints above.
+- `POST /v1/trigger`: `chat` is a number (a conversation number, e.g. a Telegram user ID) or a string key (or the header / query parameter); omitted means the default conversation. The result and files appear on the stream and download endpoints above, so every frontend following that conversation (Telegram included) gets them.
 - `/v1/chat/completions` returns real `usage` (including cache hit/miss and reasoning tokens).
 - Every tool call in full (arguments, results, how each turn ended) is appended to `toolcalls.jsonl` in the data directory; the prompt only carries a short progress record.
 
@@ -356,7 +354,7 @@ PLUGIN_TIMEOUT=180                         # seconds per tool call
 
 At startup mnemo calls `GET /v1/tools` on each server and offers those tools to the model; a call is forwarded as `POST /v1/tools/{name}`. Files a tool returns are sent as documents/photos on Telegram; over the OpenAI-compatible API there is no file channel, so they are dropped and the model is told. A server that is down does not stop the conversation and is retried once a minute; `/plugins` shows the status, `/plugins reload` re-discovers immediately. The protocol (a few dozen lines to implement) and the reference plugin server live in [mnemo-plugin](https://github.com/rzhang-dev-590/mnemo-plugin). Tool names must not collide with the built-in `web_search` / `web_fetch`.
 
-**Receiving files**: a non-image file you send on Telegram (archive, source, PDF, … up to 20 MB) is downloaded and forwarded to the plugins (`POST {base}/v1/files`; 404 means that server does not take files, so the next one is asked). With `dev_exec` enabled, mnemo-plugin stores it in the dev container's `inbox/`; mnemo answers at once with a `📥 saved …` receipt and gives the model the stored path together with your caption, so it can unpack, organise and run it with `dev_exec`. Images still go to vision as before.
+**Receiving files**: a non-image file you send from a frontend (web, Telegram) (archive, source, PDF, … up to 20 MB) is downloaded and forwarded to the plugins (`POST {base}/v1/files`; 404 means that server does not take files, so the next one is asked). With `dev_exec` enabled, mnemo-plugin stores it in the dev container's `inbox/`; mnemo answers at once with a `📥 saved …` receipt and gives the model the stored path together with your caption, so it can unpack, organise and run it with `dev_exec`. Images still go to vision as before.
 
 **Event notifications** (off by default): plugins can learn what happens in the conversation (an idle-follow-up plugin resets its timer when the user writes). Nothing is sent unless **both sides agree**: the operator allows event types in `PLUGIN_EVENTS` (empty = none, `true` = all, or a comma-separated list such as `user_message,turn_done`), and the plugin server asks for the ones it wants in its `GET /v1/tools` answer: `{"tools":[…],"events":["user_message","turn_done"]}`. A plugin that did not ask hears nothing, so existing plugins are unaffected. Each event is one `POST {base}/v1/events` (same bearer token): `{"type":"turn_done","chat":123,"channel":"telegram","at":"<RFC3339>","tz":"…","data":{…}}`; 2xx and 404 are both fine. Three types exist: `user_message` (an allowed user wrote; `data.kind` is text/voice/image/file/command; sent before the turn starts), `turn_done` (a turn finished and its reply was sent; `data.origin` is user/scheduled, `data.replied` says whether anything was actually said), and `startup` (once, after mnemo started and discovered the plugins). Message text is never sent to plugins. Events to one plugin are delivered in order, one at a time; a slow or dead plugin only delays its own events (64 are kept, older ones are dropped) and never delays a reply or another plugin.
 
@@ -366,7 +364,7 @@ At startup mnemo calls `GET /v1/tools` on each server and offers those tools to 
 
 The model has three built-in tools, `task_create`, `task_update` and `task_list`, for work that takes more than one turn. Tasks are appended to `tasks.jsonl` in the data directory, and the open ones appear in every prompt as `[进行中的任务]`, so work survives an interruption, a restart or a few days of silence. The rules are enforced by code, not by the prompt: a task cannot be marked `done` while a step is open, unknown step numbers are rejected, another conversation cannot change your task, and a refused call is recorded as failed in the tool log.
 
-- Reports: a task with `report_every_minutes` starts a turn when due, in which the model reports against the recorded state (to Telegram for a Telegram conversation, on the event stream for an API conversation).
+- Reports: a task with `report_every_minutes` starts a turn when due, in which the model reports against the recorded state (on that conversation's event stream, so every frontend gets it).
 - Auto-resume: with `TASK_AUTORESUME=true`, a turn cut off by the tool-round limit or an error continues the open task by itself, at most `TASK_MAX_RESUMES` (default 2) times in a row; the count resets when the model changes a task's status. Off by default because it spends tokens.
 - `TASKS_ENABLED=false` removes the tools.
 
@@ -502,7 +500,7 @@ MNEMO_URL=http://127.0.0.1:8080 MNEMO_API_KEY=<服务端的 API_KEY> ./mnemo-tel
 
 - **会话对应：** 私聊的 Telegram ID 就是服务端的会话键（数字键按字面当作会话号），所以原来内置 Telegram 的聊天记录和记忆会直接接上，不用迁移。网页、脚本用文字键，是各自独立的会话。
 - **功能不变：** 文字、命令（菜单取自 `GET /v1/commands`）、图片、文档、语音收发、文件回传、富文本回复（`TELEGRAM_RICH`，默认开）。
-- **服务端不要同时开内置 Telegram。** 两个程序用同一个 bot 轮询会互相抢消息：用这个程序时，服务端把 `TELEGRAM_TOKEN` 留空。
+- **服务端已不再内置 Telegram。** `TELEGRAM_TOKEN`、`TELEGRAM_RICH`、`TELEGRAM_API_BASE` 只属于这个程序；服务端把 `DEFAULT_CHAT` 设成你的 Telegram 用户 ID，网页和 Telegram 就是同一个会话。
 - 轮询位置保存在 `OFFSET_FILE`（默认当前目录的 `tg_offset`）。事件流断线会自动重连并从上一条事件接着收；mnemo 重启期间产生的事件不补发。
 
 ## Telegram frontend (mnemo-telegram)
@@ -519,5 +517,5 @@ The image contains it too: run it with `/mnemo-telegram` as the entrypoint. Note
 
 - **Conversations:** a private chat's Telegram ID is the conversation key on the server (a numeric key is taken literally as the conversation number), so the history and memories of the built-in Telegram frontend carry straight over. The web page and scripts use text keys and are separate conversations.
 - **Features are the same:** text, commands (the menu comes from `GET /v1/commands`), images, documents, voice both ways, files sent back, rich replies (`TELEGRAM_RICH`, on by default).
-- **Do not run the built-in Telegram on the server at the same time.** Two programs polling one bot fight over messages: leave `TELEGRAM_TOKEN` empty on the server when you use this program.
+- **The server no longer has a built-in Telegram.** `TELEGRAM_TOKEN`, `TELEGRAM_RICH` and `TELEGRAM_API_BASE` belong to this program only; set `DEFAULT_CHAT` on the server to your Telegram user ID and the web page and Telegram are one conversation.
 - The polling position is kept in `OFFSET_FILE` (default `tg_offset` in the working directory). The event stream reconnects by itself and resumes from the last event; events produced while mnemo was down are not replayed.

@@ -122,18 +122,8 @@ type rawMsg struct {
 	ReasoningContent string          `json:"reasoning_content"`
 }
 
-// defaultChat is the conversation shared with Telegram so memory is common to all frontends.
-func (a *App) defaultChat() int64 {
-	var ids []int64
-	for id := range a.cfg.AllowedIDs {
-		ids = append(ids, id)
-	}
-	if len(ids) == 0 {
-		return 1
-	}
-	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
-	return ids[0]
-}
+// defaultChat is the conversation of a client that names none, so memory is common to all frontends.
+func (a *App) defaultChat() int64 { return a.cfg.DefaultChat }
 
 // chatFor maps a request to a conversation: header X-Mnemo-Chat or the "user" field; empty = shared default.
 func (a *App) chatFor(r *http.Request, user string) int64 {

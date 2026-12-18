@@ -32,10 +32,11 @@ func cfgApp(t *testing.T) (*App, *fakeTG, *testutil.Chat, *store.Store, string) 
 	t.Cleanup(func() { st.Close() })
 	tg := &fakeTG{}
 	chat := &testutil.Chat{Replies: []string{"好"}}
-	app, err := New(cfg, Deps{Store: st, Chat: chat, Maint: &testutil.Chat{}, Embed: &testutil.Embed{Name: "e"}, TG: tg, Now: time.Now})
+	app, err := newBound(cfg, Deps{Store: st, Chat: chat, Maint: &testutil.Chat{}, Embed: &testutil.Embed{Name: "e"}, Now: time.Now})
 	if err != nil {
 		t.Fatal(err)
 	}
+	tg.bind(app)
 	return app, tg, chat, st, cfgDir
 }
 
@@ -103,10 +104,11 @@ func TestProfileFileSeedsAndReloads(t *testing.T) {
 	}
 	t.Cleanup(func() { st.Close() })
 	tg := &fakeTG{}
-	app, err := New(cfg, Deps{Store: st, Chat: &testutil.Chat{}, Maint: &testutil.Chat{}, Embed: &testutil.Embed{Name: "e"}, TG: tg, Now: time.Now})
+	app, err := newBound(cfg, Deps{Store: st, Chat: &testutil.Chat{}, Maint: &testutil.Chat{}, Embed: &testutil.Embed{Name: "e"}, Now: time.Now})
 	if err != nil {
 		t.Fatal(err)
 	}
+	tg.bind(app)
 	if !strings.Contains(st.Core(), "小明") {
 		t.Fatalf("an edited profile.md should seed the core profile, got %q", st.Core())
 	}

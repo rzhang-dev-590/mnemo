@@ -59,6 +59,7 @@ func (a *App) apiCommand(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	chat := a.chatKey(r, req.Chat)
+	a.emit("user_message", chat, map[string]any{"kind": "command"})
 	l := a.chatLock(chat)
 	l.Lock()
 	defer l.Unlock()

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 	"testing"
 
 	"mnemo/internal/config"
@@ -15,18 +14,7 @@ import (
 	"mnemo/internal/testutil"
 )
 
-type voiceTG struct {
-	fakeTG
-	vmu    sync.Mutex
-	voices []string
-}
-
-func (f *voiceTG) SendVoice(_ context.Context, _ int64, name string, data []byte) error {
-	f.vmu.Lock()
-	defer f.vmu.Unlock()
-	f.voices = append(f.voices, name+":"+string(data))
-	return nil
-}
+type voiceTG = fakeTG
 
 type fakeSTT struct {
 	text string
@@ -65,7 +53,7 @@ func voiceApp(t *testing.T) (*App, *voiceTG, *fakeSTT, *fakeTTS) {
 	t.Helper()
 	app, _, _, _ := newApp(t, "42")
 	tg := &voiceTG{}
-	app.tg = tg
+	tg.bind(app)
 	stt, tts := &fakeSTT{text: "帮我讲讲特征值"}, &fakeTTS{}
 	app.stt, app.tts = stt, tts
 	app.cfg.TTSText, app.cfg.TTSFormat, app.cfg.TTSMaxChars, app.cfg.STTLanguage = true, "mp3", 500, "zh"

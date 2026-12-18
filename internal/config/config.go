@@ -20,14 +20,11 @@ type Endpoint struct {
 }
 
 type Config struct {
-	TelegramToken string
-	TGAPIBase     string
-	TGRich        bool // send model replies as Telegram rich messages (tables, LaTeX); TELEGRAM_RICH, default on
-	AllowedIDs    map[int64]bool
-	DataDir       string
-	ConfigDir     string // user-editable persona.md / profile.md; defaults to DataDir
-	TZ            string
-	Loc           *time.Location
+	DefaultChat int64 // the conversation used when a client names none (DEFAULT_CHAT; else the smallest ALLOWED_USER_IDS entry; else 1)
+	DataDir     string
+	ConfigDir   string // user-editable persona.md / profile.md; defaults to DataDir
+	TZ          string
+	Loc         *time.Location
 
 	LLM          Endpoint
 	Models       []Model // extra chat backends from models.json (see models.go); LLM is the one named DefaultModelName
@@ -177,23 +174,29 @@ func (e *env) endpoint(prefix string, fb *Endpoint) Endpoint {
 func Load(getenv func(string) string) (*Config, error) {
 	e := &env{get: getenv}
 	c := &Config{
-		TelegramToken: e.str("TELEGRAM_TOKEN", ""),
-		TGAPIBase:     strings.TrimRight(e.str("TELEGRAM_API_BASE", "https://api.telegram.org"), "/"),
-		TGRich:        e.boolean("TELEGRAM_RICH", true),
-		AllowedIDs:    map[int64]bool{},
-		DataDir:       e.str("DATA_DIR", "/data"),
-		TZ:            e.str("TZ", "UTC"),
+		DataDir: e.str("DATA_DIR", "/data"),
+		TZ:      e.str("TZ", "UTC"),
 	}
-	for _, p := range strings.Split(e.str("ALLOWED_USER_IDS", ""), ",") {
-		if p = strings.TrimSpace(p); p == "" {
-			continue
+	// The default conversation. ALLOWED_USER_IDS is the setting of the built-in Telegram frontend this replaces; it is still
+	// read so that an existing .env keeps the same default conversation.
+	c.DefaultChat = int64(e.float("DEFAULT_CHAT", 0))
+	if c.DefaultChat <= 0 {
+		for _, p := range strings.Split(e.str("ALLOWED_USER_IDS", ""), ",") {
+			if p = strings.TrimSpace(p); p == "" {
+				continue
+			}
+			id, err := strconv.ParseInt(p, 10, 64)
+			if err != nil || id <= 0 {
+				e.errs = append(e.errs, "ALLOWED_USER_IDS must be comma-separated positive integers")
+				break
+			}
+			if c.DefaultChat == 0 || id < c.DefaultChat {
+				c.DefaultChat = id
+			}
 		}
-		id, err := strconv.ParseInt(p, 10, 64)
-		if err != nil {
-			e.errs = append(e.errs, "ALLOWED_USER_IDS must be comma-separated integers")
-			break
-		}
-		c.AllowedIDs[id] = true
+	}
+	if c.DefaultChat <= 0 {
+		c.DefaultChat = 1
 	}
 	loc, err := time.LoadLocation(c.TZ)
 	if err != nil {
@@ -321,8 +324,8 @@ func Load(getenv func(string) string) (*Config, error) {
 // Validate reports missing required settings for running the bot.
 func (c *Config) Validate() []string {
 	var errs []string
-	if c.TelegramToken == "" && c.APIAddr == "" {
-		errs = append(errs, "set TELEGRAM_TOKEN (bot token from @BotFather) and/or API_ADDR (HTTP API)")
+	if c.APIAddr == "" {
+		errs = append(errs, "set API_ADDR (the HTTP API every frontend, Telegram included, talks to)")
 	}
 	if c.APIAddr != "" && c.APIKey == "" {
 		errs = append(errs, "API_KEY is required when API_ADDR is set")

@@ -28,6 +28,7 @@ func (a *App) runMaintenance(ctx context.Context, chat int64, consolidate bool) 
 }
 
 func (a *App) maintenanceLoop(ctx context.Context) {
+	a.heartbeat() // alive from the start; the first tick comes a minute later
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
 	for {

@@ -32,14 +32,8 @@ func (a *App) isBuiltin(name string) bool {
 	return (a.cfg.SearchEnabled && builtinNames[name]) || a.plug.has(name)
 }
 
-// voiceReady reports whether the send_voice tool can work at all: a TTS backend and a messenger that sends voice.
-func (a *App) voiceReady() bool {
-	if a.tts == nil {
-		return false
-	}
-	_, ok := a.channel().(VoiceSender)
-	return ok
-}
+// voiceReady reports whether replies can be spoken at all: a TTS backend is configured.
+func (a *App) voiceReady() bool { return a.tts != nil }
 
 // voiceToolDef is how she learns she can talk: the description is the only place that says so. It is offered only on
 // Telegram turns (ts.voice) while TTS is configured; the OpenAI-compatible API has nowhere to deliver audio.

@@ -82,7 +82,7 @@ func (a *App) apiFileUpload(w http.ResponseWriter, r *http.Request) {
 	default:
 		saved, err := a.forwardFileFrom(r.Context(), chat, "api", name, mt, data)
 		if err != nil {
-			apiError(w, 502, truncate(err.Error(), 300))
+			apiError(w, 502, "保存文件失败："+truncate(err.Error(), 300))
 			return
 		}
 		a.hub.publish(chat, TurnEvent{Kind: EvNotice, Text: "📥 " + saved}) // a receipt that does not depend on the model
@@ -98,7 +98,14 @@ func (a *App) apiFileUpload(w http.ResponseWriter, r *http.Request) {
 		resp["heard"] = heard // what the recording said, so the client can show it
 	}
 	writeJSON2(w, 202, resp)
-	a.runAPITurn(chat, text, imgs, voiceIn)
+	kind := "file"
+	switch {
+	case voiceIn:
+		kind = "voice"
+	case len(imgs) > 0:
+		kind = "image"
+	}
+	a.runAPITurn(chat, text, imgs, voiceIn, kind)
 }
 
 func (a *App) apiFileDownload(w http.ResponseWriter, r *http.Request) {

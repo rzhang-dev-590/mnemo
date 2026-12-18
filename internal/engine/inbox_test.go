@@ -67,7 +67,7 @@ func TestDocumentIsForwardedToThePluginAndTheModelIsTold(t *testing.T) {
 	if p.got[0]["data"] != "aW1n" { // base64("img"), what fakeTG.Download returns
 		t.Fatalf("data %v", p.got[0]["data"])
 	}
-	if c := p.got[0]["context"].(map[string]any); c["chat"] != float64(42) || c["channel"] != "telegram" {
+	if c := p.got[0]["context"].(map[string]any); c["chat"] != float64(42) || c["channel"] != "api" {
 		t.Fatalf("context %v", c)
 	}
 	if len(tg.sent) != 2 || !strings.HasPrefix(tg.sent[0], "📥 已保存到开发容器：/workspace/ai/inbox/proj.zip") || tg.sent[1] != "收到，我来解压。" {
@@ -112,21 +112,10 @@ func TestDocumentNobodyAcceptsAndRefusalsAreReportedWithoutCallingTheModel(t *te
 	}
 }
 
-func TestOversizedDocumentIsRefusedBeforeDownloading(t *testing.T) {
-	p := newFilePlugin(t, 200, `{"text":"x"}`)
-	chat := &testutil.Chat{}
-	tg := &fakeTG{}
-	app := newPluginApp(t, chat, tg, []string{p.URL}, "", nil)
-	app.Handle(context.Background(), docMsg(42, "", "big.iso", "application/x-iso9660-image", 30<<20))
-	if len(p.got) != 0 || len(chat.Calls) != 0 || len(tg.sent) != 1 || !strings.Contains(tg.sent[0], "20 MB") {
-		t.Fatalf("plugin got %d, messages %q", len(p.got), tg.sent)
-	}
-}
-
 func TestImageDocumentsStillGoToVisionNotThePlugin(t *testing.T) {
 	p := newFilePlugin(t, 200, `{"text":"x"}`)
 	app := newPluginApp(t, &testutil.Chat{}, &fakeTG{}, []string{p.URL}, "", nil) // no vision backend configured
-	tg := app.tg.(*fakeTG)
+	tg := recOf(app)
 	app.Handle(context.Background(), docMsg(42, "", "pic.png", "image/png", 3))
 	if len(p.got) != 0 || len(tg.sent) != 1 || !strings.Contains(tg.sent[0], "读图") {
 		t.Fatalf("plugin got %d, messages %q", len(p.got), tg.sent)

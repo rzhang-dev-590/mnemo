@@ -117,7 +117,7 @@ func TestDueReportRunsOnceAndOnlyForOpenTasksWithAnInterval(t *testing.T) {
 	if len(chat.Calls) != 1 {
 		t.Fatalf("a second report in the same interval (%d calls)", len(chat.Calls))
 	}
-	if got := app.tg.(*fakeTG).last(); got != "进度：第一步完成。" {
+	if got := recOf(app).last(); got != "进度：第一步完成。" {
 		t.Fatalf("telegram got %q", got)
 	}
 }

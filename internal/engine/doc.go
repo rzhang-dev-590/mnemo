@@ -1,8 +1,8 @@
 // Package engine is mnemo's core: it owns the conversation and runs it. Frontends and plugins only talk to it.
 //
 //	frontends ──► engine ──► model (any OpenAI-compatible chat/vision/embedding endpoint)
-//	(web, API,     │  ├────► plugins (HTTP: tools, file handlers, event hooks; no conversation state)
-//	 Telegram)     │  └────► store (append-only logs: messages, memory events, tool calls)
+//	(web, Telegram,│  ├────► plugins (HTTP: tools, file handlers, event hooks; no conversation state)
+//	 API clients)  │  └────► store (append-only logs: messages, memory events, tool calls)
 //	               └─ memory, summaries, scheduling, prompt assembly
 //
 // One turn (RespondTools) stores the user message, builds the prompt, runs the tool loop and stores the reply. The
@@ -17,8 +17,10 @@
 //	stream.go hub.go TurnEvent and the per-conversation event hub behind GET /v1/stream
 //	api*.go          the client API (chat completions, messages, stream, files, memory); outbox.go: files for download
 //	maintenance.go   summaries and memory extraction in the background; trigger.go: scheduled turns
-//	adapter_telegram.go commands.go voice*.go  the built-in Telegram frontend. It is the only part that knows Telegram
-//	                 and goes away when it becomes a separate client of the API.
+//	commands.go      the chat commands (/status, /memory, ...); voice*.go: speech in and out over the API
+//
+// There is no frontend in the engine: the web page is a static asset served over the client API, and Telegram is the
+// separate program cmd/mnemo-telegram (internal/tgbridge), a client of the same API.
 //
 // Message content is never logged.
 package engine

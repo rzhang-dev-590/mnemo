@@ -35,11 +35,12 @@ func newReviewApp(t *testing.T, env map[string]string, reviewReplies ...string) 
 	chat := &testutil.Chat{Replies: []string{"好的呀"}}
 	rev := &testutil.Chat{Replies: reviewReplies}
 	maint := &testutil.Chat{Replies: []string{`{"memories":[],"learning":[]}`}}
-	app, err := New(cfg, Deps{Store: st, Chat: chat, Maint: maint, Review: rev, Embed: &testutil.Embed{Name: "e"}, TG: tg,
+	app, err := newBound(cfg, Deps{Store: st, Chat: chat, Maint: maint, Review: rev, Embed: &testutil.Embed{Name: "e"},
 		Now: func() time.Time { return *clock }})
 	if err != nil {
 		t.Fatal(err)
 	}
+	tg.bind(app)
 	return app, tg, chat, rev, st, clock
 }
 

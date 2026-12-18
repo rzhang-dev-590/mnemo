@@ -20,15 +20,14 @@ import (
 	"mnemo/internal/memory"
 	"mnemo/internal/speech"
 	"mnemo/internal/store"
-	"mnemo/internal/telegram"
 )
 
 var version = "dev"
 
 const usage = `usage: mnemo [command]
 
-  run           run the bot (default)
-  healthcheck   exit 0 if the bot polled Telegram recently (for container health checks)
+  run           run the server (default)
+  healthcheck   exit 0 if the server is alive (its maintenance loop ticked recently; for container health checks)
   export [file] write a model-independent JSON snapshot of memories (no vectors) to file or stdout
   import <file> import such a snapshot (stop the bot first); vectors are recomputed
   defaults <persona|profile>  print the built-in persona.md / profile.md example to stdout
@@ -109,9 +108,6 @@ func run() int {
 	}
 	for _, m := range cfg.Models {
 		deps.Models = append(deps.Models, engine.Backend{Name: m.Name, Label: m.Label, Model: m.Model, Chat: llm.New(m.Endpoint)})
-	}
-	if cfg.TelegramToken != "" { // keep deps.TG a true nil interface otherwise (API-only mode)
-		deps.TG = telegram.New(cfg.TelegramToken, cfg.TGAPIBase)
 	}
 	if cfg.Vision != nil {
 		deps.Vision = llm.New(*cfg.Vision)

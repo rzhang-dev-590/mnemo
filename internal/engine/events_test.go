@@ -146,7 +146,7 @@ func TestEventEnvelope(t *testing.T) {
 		t.Fatalf("want user_message and turn_done, got %v", s.events)
 	}
 	for _, e := range []map[string]any{um, td} {
-		if e["channel"] != "telegram" || e["chat"] != float64(42) || e["at"] == "" || e["tz"] == nil {
+		if e["channel"] != "api" || e["chat"] != float64(42) || e["at"] == "" || e["tz"] == nil {
 			t.Fatalf("bad envelope: %v", e)
 		}
 	}
@@ -177,23 +177,13 @@ func TestCommandsAreUserMessagesToo(t *testing.T) {
 func TestScheduledTurnsSendTurnDoneButNotUserMessage(t *testing.T) {
 	s := newEventSink(t, 204, "user_message", "turn_done")
 	app := eventApp(t, "all", s.URL)
-	app.runScheduled(42, "晨报", "说早安")
+	app.runScheduledAPIText(42, "晨报", "说早安")
 	app.Wait()
 	if got := s.types(); !equalStrings(got, []string{"turn_done"}) {
 		t.Fatalf("a scheduled turn is not the user speaking: %v", got)
 	}
 	if d := s.first("turn_done")["data"].(map[string]any); d["origin"] != "scheduled" {
 		t.Fatalf("turn_done data: %v", d)
-	}
-}
-
-func TestNoEventsForStrangers(t *testing.T) {
-	s := newEventSink(t, 204, "user_message", "turn_done")
-	app := eventApp(t, "all", s.URL)
-	app.Handle(context.Background(), msg(99, "你好")) // not on the allow list
-	app.Wait()
-	if s.count() != 0 {
-		t.Fatalf("unexpected events: %v", s.events)
 	}
 }
 

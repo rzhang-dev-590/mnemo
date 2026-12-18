@@ -31,7 +31,7 @@ func newToolApp(t *testing.T, chat llm.Completer, vision llm.Completer, mut func
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	app, err := New(cfg, Deps{Store: st, Chat: chat, Maint: &testutil.Chat{}, Vision: vision, Embed: &testutil.Embed{Name: "e"}, TG: &fakeTG{}, Now: time.Now})
+	app, err := newBound(cfg, Deps{Store: st, Chat: chat, Maint: &testutil.Chat{}, Vision: vision, Embed: &testutil.Embed{Name: "e"}, Now: time.Now})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +185,7 @@ func TestStatusShowsCacheHitRate(t *testing.T) {
 	ctx := context.Background()
 	app.Handle(ctx, msg(42, "你好"))
 	app.Wait()
-	tg := app.tg.(*fakeTG)
+	tg := recOf(app)
 	app.Handle(ctx, msg(42, "/status"))
 	out := tg.last()
 	if !strings.Contains(out, "缓存命中 75%") || !strings.Contains(out, "输出 50") || !strings.Contains(out, "元") {

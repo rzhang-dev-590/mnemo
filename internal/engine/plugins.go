@@ -275,11 +275,6 @@ type turnState struct {
 	notify    func(string)                                              // sends a message to the user right now (nil: no side channel, e.g. the OpenAI-compatible API)
 }
 
-func (a *App) canSendFiles() bool {
-	_, ok := a.channel().(FileSender)
-	return ok
-}
-
 // runTool runs a plugin tool or, failing that, a built-in one. Failures come back as text for the model.
 func (a *App) runTool(ctx context.Context, c toolCall, ts *turnState) string {
 	if c.Function.Name == "send_voice" {
@@ -306,10 +301,7 @@ func (a *App) callPlugin(ctx context.Context, c toolCall, ts *turnState) string 
 	if json.Unmarshal(args, &probe) != nil || probe == nil {
 		return "参数不是合法的 JSON 对象"
 	}
-	channel := "api"
-	if ts.deliver && !ts.outbox {
-		channel = "telegram"
-	}
+	const channel = "api"
 	body, _ := json.Marshal(map[string]any{"arguments": args, "context": map[string]any{"chat": ts.chat, "channel": channel, "tz": a.cfg.Loc.String()}})
 	cctx, cancel := context.WithTimeout(ctx, a.cfg.PluginTimeout)
 	defer cancel()
@@ -402,15 +394,5 @@ func safeFileName(n string) string {
 	return n
 }
 
-// voiceSender is where this turn's audio goes: the API outbox, or the channel's voice messages.
-func (ts *turnState) voiceSender(a *App) voiceFn {
-	if ts.sendVoice != nil {
-		return ts.sendVoice
-	}
-	vs, ok := a.channel().(VoiceSender)
-	if !ok {
-		return nil
-	}
-	chat := ts.chat
-	return func(ctx context.Context, name string, data []byte) error { return vs.SendVoice(ctx, chat, name, data) }
-}
+// voiceSender is where this turn's audio goes: the API outbox (nil when the turn cannot carry audio).
+func (ts *turnState) voiceSender(*App) voiceFn { return ts.sendVoice }

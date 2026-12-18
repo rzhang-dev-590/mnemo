@@ -45,23 +45,33 @@ func (a *App) apiMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	chat := a.chatKey(r, req.Chat)
 	writeJSON2(w, 202, map[string]any{"status": "accepted"})
-	a.runAPITurn(chat, text, nil, false)
+	a.runAPITurn(chat, text, nil, false, "text")
 }
 
 // runAPITurn runs a turn for an API client in the background, in its conversation's order. Failures reach the client as
-// an error event; files tools produce go to the outbox.
-func (a *App) runAPITurn(chat int64, text string, imgs []Image, voiceIn bool) {
-	a.goBG(func() {
-		l := a.chatLock(chat)
-		l.Lock()
-		defer l.Unlock()
-		a.touch(chat)
-		defer a.touch(chat)
-		if _, err := a.RespondTools(a.bg, chat, text, imgs, TurnOpts{Outbox: true, Stream: true, Voice: a.tts != nil, Voiceover: a.voiceover(chat, text, voiceIn)}); err != nil {
-			slog.Warn("API turn failed", "err", err)
-			a.hub.publish(chat, TurnEvent{Kind: EvError, Text: truncate(err.Error(), 300)})
-		}
-	})
+// an error event; files tools produce go to the outbox. kind says what the user sent (text, voice, image, file) for the
+// plugins that listen to events.
+func (a *App) runAPITurn(chat int64, text string, imgs []Image, voiceIn bool, kind string) {
+	a.emit("user_message", chat, map[string]any{"kind": kind}) // before the chat lock: a long running turn must not delay it
+	a.goBG(func() { a.apiTurn(chat, text, imgs, voiceIn) })
+}
+
+// apiTurn is runAPITurn in the foreground.
+func (a *App) apiTurn(chat int64, text string, imgs []Image, voiceIn bool) {
+	l := a.chatLock(chat)
+	l.Lock()
+	defer l.Unlock()
+	a.touch(chat)
+	defer a.touch(chat)
+	replied := true // every path says something to the user (an error counts), except an empty model reply
+	defer func() { a.emit("turn_done", chat, map[string]any{"origin": "user", "replied": replied}) }()
+	r, err := a.RespondTools(a.bg, chat, text, imgs, TurnOpts{Outbox: true, Stream: true, Voice: a.tts != nil, Voiceover: a.voiceover(chat, text, voiceIn)})
+	if err != nil {
+		slog.Warn("API turn failed", "err", err)
+		a.hub.publish(chat, TurnEvent{Kind: EvError, Text: truncate(err.Error(), 300)})
+		return
+	}
+	replied = r.Text != "" || len(r.Files) > 0 || r.VoiceSent
 }
 
 func writeJSON2(w http.ResponseWriter, code int, v any) {

@@ -9,7 +9,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -20,20 +19,7 @@ import (
 	"mnemo/internal/testutil"
 )
 
-type fileTG struct {
-	fakeTG
-	fmu   sync.Mutex
-	files []OutFile
-	chats []int64
-}
-
-func (f *fileTG) SendFile(_ context.Context, chat int64, name, mime string, data []byte) error {
-	f.fmu.Lock()
-	defer f.fmu.Unlock()
-	f.files = append(f.files, OutFile{Name: name, Mime: mime, Data: data})
-	f.chats = append(f.chats, chat)
-	return nil
-}
+type fileTG = fakeTG
 
 // fakePlugin serves the plugin protocol. handler(name, body) returns the JSON to answer a call with.
 type fakePlugin struct {
@@ -91,7 +77,7 @@ func callTool(name, args string) llm.Result {
 	return llm.Result{ToolCalls: b}
 }
 
-func newPluginApp(t *testing.T, chat llm.Completer, tg Messenger, urls []string, token string, mut func(*config.Config)) *App {
+func newPluginApp(t *testing.T, chat llm.Completer, tg *fakeTG, urls []string, token string, mut func(*config.Config)) *App {
 	t.Helper()
 	dir := t.TempDir()
 	cfg, _ := config.Load(func(k string) string {
@@ -106,10 +92,11 @@ func newPluginApp(t *testing.T, chat llm.Completer, tg Messenger, urls []string,
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	app, err := New(cfg, Deps{Store: st, Chat: chat, Maint: &testutil.Chat{}, Embed: &testutil.Embed{Name: "e"}, TG: tg, Now: time.Now})
+	app, err := newBound(cfg, Deps{Store: st, Chat: chat, Maint: &testutil.Chat{}, Embed: &testutil.Embed{Name: "e"}, Now: time.Now})
 	if err != nil {
 		t.Fatal(err)
 	}
+	tg.bind(app)
 	return app
 }
 
@@ -155,7 +142,7 @@ func TestPluginFilesAreSentOnTelegram(t *testing.T) {
 	}
 	// the plugin got the arguments, the channel and the bearer token
 	body := p.last.Load().(map[string]any)
-	if body["arguments"].(map[string]any)["title"] != "周报" || body["context"].(map[string]any)["channel"] != "telegram" || body["context"].(map[string]any)["chat"].(float64) != 42 {
+	if body["arguments"].(map[string]any)["title"] != "周报" || body["context"].(map[string]any)["channel"] != "api" || body["context"].(map[string]any)["chat"].(float64) != 42 {
 		t.Fatalf("body %v", body)
 	}
 	if p.auth.Load() != "Bearer tok" {
@@ -417,13 +404,8 @@ func TestPluginNoticeIsNotSentOverTheAPI(t *testing.T) {
 		return 200, map[string]any{"text": "ok", "notify": "NOTICE"}
 	}
 	chat := &testutil.ToolChat{Script: []llm.Result{callTool("make_doc", `{"title":"x"}`), {Text: "完成"}}}
-	app, srv, _ := newToolApp(t, chat, nil, func(c *config.Config) { c.PluginURLs, c.MaxToolRounds = []string{p.URL}, 4 })
-	tg := &fakeTG{}
-	app.tg = tg
+	_, srv, _ := newToolApp(t, chat, nil, func(c *config.Config) { c.PluginURLs, c.MaxToolRounds = []string{p.URL}, 4 })
 	decode(t, post(t, srv, "secret", `{"messages":[{"role":"user","content":"x"}]}`))
-	if len(tg.sent) != 0 {
-		t.Fatalf("API turns must not message Telegram: %q", tg.sent)
-	}
 }
 
 func TestAnnouncedButNotDoneActionIsNudgedOnceAndNeverShown(t *testing.T) {

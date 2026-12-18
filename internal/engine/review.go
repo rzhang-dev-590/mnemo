@@ -67,11 +67,12 @@ var errNothingToReview = errors.New("没有新的对话或反馈可以复盘")
 
 func reviewCursorKey(chat int64) string { return "review_up_to." + strconv.FormatInt(chat, 10) }
 
-// reviewChats are the Telegram chats whose conversations are reviewed (the allowed users).
+// reviewChats are the conversations of people (numeric keys, such as a Telegram chat) that are reviewed; the text-keyed
+// ones made by scripts and the web page with their own keys are not.
 func (a *App) reviewChats() []int64 {
 	var out []int64
 	for _, c := range a.st.ChatIDs() {
-		if a.cfg.AllowedIDs[c] {
+		if c > 0 {
 			out = append(out, c)
 		}
 	}

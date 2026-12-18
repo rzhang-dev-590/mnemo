@@ -20,9 +20,6 @@ func TestTriggerForAnAPIConversationShowsUpOnItsStream(t *testing.T) {
 	if e.Kind != EvText || e.Text != "早安，今天三件事。" {
 		t.Fatalf("event: %+v", e) // a scheduled turn has no user message, so the reply is the first event
 	}
-	if got := app.tg.(*fakeTG).last(); got != "" {
-		t.Fatalf("an API conversation must not be sent to Telegram, got %q", got)
-	}
 	chat := app.chatFor(httpReq("/?chat=alice"), "alice")
 	var user, assistant int
 	for _, m := range st.MessagesAfter(chat, 0, 100) {

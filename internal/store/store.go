@@ -5,7 +5,6 @@
 //	tasks.jsonl      append-only log of long-running tasks (see tasks.go)
 //	toolcalls.jsonl  append-only record of every tool call (full arguments and results) and how each turn ended
 //	state.json       small atomic snapshot: core profile, summaries, learning, pins, cursors
-//	tg_offset        Telegram update offset
 //
 // Memories are plain text; each carries the embedding model that produced its vector and the chat
 // model that extracted it, so memory survives swapping either model (see Reembed / Export / Import).
@@ -639,26 +638,6 @@ func (s *Store) ListLearning(limit int) []Learning {
 		out = out[:limit]
 	}
 	return out
-}
-
-// ---------------------------------------------------------------- Telegram offset
-
-func (s *Store) Offset() int64 {
-	b, err := os.ReadFile(s.path("tg_offset"))
-	if err != nil {
-		return 0
-	}
-	n, _ := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
-	return n
-}
-
-func (s *Store) SetOffset(n int64) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.writeOnly(); err != nil {
-		return err
-	}
-	return atomicWrite(s.path("tg_offset"), []byte(strconv.FormatInt(n, 10)))
 }
 
 // ---------------------------------------------------------------- memories

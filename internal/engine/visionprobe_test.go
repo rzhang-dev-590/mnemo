@@ -36,10 +36,11 @@ func visionApp(t *testing.T, vision llm.Completer, replies ...string) (*App, *fa
 	t.Cleanup(func() { st.Close() })
 	tg := &fakeTG{}
 	chat := &testutil.Chat{Replies: replies}
-	app, err := New(cfg, Deps{Store: st, Chat: chat, Maint: &testutil.Chat{}, Vision: vision, Embed: &testutil.Embed{Name: "e"}, TG: tg, Now: time.Now})
+	app, err := newBound(cfg, Deps{Store: st, Chat: chat, Maint: &testutil.Chat{}, Vision: vision, Embed: &testutil.Embed{Name: "e"}, Now: time.Now})
 	if err != nil {
 		t.Fatal(err)
 	}
+	tg.bind(app)
 	app.probeCode = func() string { return "4821" }
 	return app, tg
 }

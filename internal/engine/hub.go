@@ -10,6 +10,7 @@ import (
 type eventHub struct {
 	mu    sync.Mutex
 	chats map[int64]*hubChat
+	tap   func(TurnEvent) // set by tests only: sees every event, in order, on the publishing goroutine
 }
 
 type hubChat struct {
@@ -48,6 +49,9 @@ func (h *eventHub) publish(chat int64, e TurnEvent) TurnEvent {
 	c.ring = append(c.ring, e)
 	if len(c.ring) > hubRing {
 		c.ring = append(c.ring[:0], c.ring[len(c.ring)-hubRing:]...)
+	}
+	if h.tap != nil {
+		h.tap(e)
 	}
 	for s := range c.subs {
 		select {

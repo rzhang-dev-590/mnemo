@@ -76,7 +76,7 @@ func (a *App) emit(typ string, chat int64, data map[string]any) {
 		data = map[string]any{}
 	}
 	body, _ := json.Marshal(map[string]any{
-		"type": typ, "chat": chat, "channel": "telegram",
+		"type": typ, "chat": chat, "channel": "api",
 		"at": a.now().Format(time.RFC3339), "tz": a.cfg.TZ, "data": data,
 	})
 	for _, base := range targets {

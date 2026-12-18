@@ -6,7 +6,7 @@ func mapEnv(m map[string]string) func(string) string { return func(k string) str
 
 func TestLoadFallbacksAndValidate(t *testing.T) {
 	c, err := Load(mapEnv(map[string]string{
-		"TELEGRAM_TOKEN": "t", "ALLOWED_USER_IDS": "1, 2", "TZ": "UTC",
+		"API_ADDR": ":8088", "API_KEY": "k", "ALLOWED_USER_IDS": "7, 3", "TZ": "UTC",
 		"LLM_BASE_URL": "http://x/v1/", "LLM_MODEL": "m", "LLM_EXTRA_BODY": `{"a":1}`,
 		"EMBED_BASE_URL": "http://e/v1", "EMBED_MODEL": "bge",
 		"VISION_ENABLED": "true",
@@ -17,7 +17,7 @@ func TestLoadFallbacksAndValidate(t *testing.T) {
 	if errs := c.Validate(); len(errs) != 0 {
 		t.Fatal(errs)
 	}
-	if c.LLM.BaseURL != "http://x/v1" || !c.AllowedIDs[2] {
+	if c.LLM.BaseURL != "http://x/v1" || c.DefaultChat != 3 {
 		t.Fatalf("bad parse %+v", c.LLM)
 	}
 	if c.Maint.Model != "m" || c.Maint.ExtraBody["a"] == nil || c.Vision == nil || c.Vision.Model != "m" {
@@ -42,7 +42,7 @@ func TestAPIValidation(t *testing.T) {
 	}
 	c.APIKey = "k"
 	if len(c.Validate()) != 0 {
-		t.Fatal("API-only mode (no Telegram token) must be valid")
+		t.Fatal("API with a key must be valid")
 	}
 }
 
@@ -96,7 +96,7 @@ func TestPluginURLs(t *testing.T) {
 }
 
 func TestVoiceConfig(t *testing.T) {
-	base := map[string]string{"TELEGRAM_TOKEN": "t", "LLM_BASE_URL": "http://x", "LLM_MODEL": "m", "EMBED_BASE_URL": "http://x", "EMBED_MODEL": "e"}
+	base := map[string]string{"API_ADDR": ":8088", "API_KEY": "k", "LLM_BASE_URL": "http://x", "LLM_MODEL": "m", "EMBED_BASE_URL": "http://x", "EMBED_MODEL": "e"}
 	load := func(extra map[string]string) *Config {
 		c, err := Load(func(k string) string {
 			if v, ok := extra[k]; ok {
@@ -178,5 +178,25 @@ func TestPluginEventsSetting(t *testing.T) {
 	}
 	if _, err := load("user_message,typo"); err == nil {
 		t.Fatal("an unknown event name must be rejected")
+	}
+}
+
+func TestDefaultChat(t *testing.T) {
+	for _, c := range []struct {
+		env  map[string]string
+		want int64
+	}{
+		{nil, 1},
+		{map[string]string{"ALLOWED_USER_IDS": "9,5"}, 5},
+		{map[string]string{"ALLOWED_USER_IDS": "9,5", "DEFAULT_CHAT": "42"}, 42},
+		{map[string]string{"DEFAULT_CHAT": "-3"}, 1},
+	} {
+		cfg, err := Load(mapEnv(c.env))
+		if err != nil || cfg.DefaultChat != c.want {
+			t.Errorf("%v -> %d, %v; want %d", c.env, cfg.DefaultChat, err, c.want)
+		}
+	}
+	if _, err := Load(mapEnv(map[string]string{"ALLOWED_USER_IDS": "x"})); err == nil {
+		t.Error("garbage ALLOWED_USER_IDS must be rejected")
 	}
 }

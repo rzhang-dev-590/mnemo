@@ -27,30 +27,12 @@ import (
 const describePrompt = "请完整转写图片中的文字；数学公式用 LaTeX 写出，看不清或不确定的符号用 [?] 标出，不要猜。" +
 	"转写之后，用一两句话客观描述图片内容。只输出转写与描述。"
 
-type Channel interface {
-	Send(ctx context.Context, chat int64, text string) error
-	Typing(ctx context.Context, chat int64)
-}
-
-// channel is the frontend as the engine sees it (nil when running API-only).
-func (a *App) channel() Channel {
-	if a.tg == nil {
-		return nil
-	}
-	return a.tg
-}
-
 // Transcriber turns a voice note into text; Synthesizer turns a reply into audio (internal/speech implements both).
 type Transcriber interface {
 	Transcribe(ctx context.Context, audio []byte, name, language string) (string, error)
 }
 type Synthesizer interface {
 	Synthesize(ctx context.Context, text, voice, format string) ([]byte, error)
-}
-
-// VoiceSender is implemented by the real Telegram client; test fakes may skip it.
-type VoiceSender interface {
-	SendVoice(ctx context.Context, chat int64, name string, data []byte) error
 }
 
 type Deps struct {
@@ -63,7 +45,6 @@ type Deps struct {
 	STT    Transcriber   // nil: voice messages are not understood
 	TTS    Synthesizer   // nil: no voice replies
 	Embed  llm.Embedder
-	TG     Messenger
 	Tasks  TaskManager // nil: tasks are kept in the data directory
 	Now    func() time.Time
 }
@@ -87,7 +68,6 @@ type App struct {
 	mm            *memory.Manager
 	hub           *eventHub // turn events for subscribed clients, see hub.go
 	out           *outbox   // files produced by tools, for download by API clients, see outbox.go
-	tg            Messenger
 	now           func() time.Time
 	tasks         TaskManager
 	personaPath   string
@@ -120,7 +100,7 @@ func New(cfg *config.Config, d Deps) (*App, error) {
 	}
 	a := &App{
 		tasks: d.Tasks,
-		cfg:   cfg, st: d.Store, chat: d.Chat, vision: d.Vision, emb: d.Embed, tg: d.TG, now: d.Now,
+		cfg:   cfg, st: d.Store, chat: d.Chat, vision: d.Vision, emb: d.Embed, now: d.Now,
 		personaPath:  filepath.Join(cfg.ConfigDir, "persona.md"),
 		profilePath:  filepath.Join(cfg.ConfigDir, "profile.md"),
 		chatLocks:    map[int64]*sync.Mutex{},
@@ -223,7 +203,6 @@ func (a *App) loadPersona() string {
 
 func (a *App) Run(ctx context.Context) error {
 	a.bg = ctx
-	offset := a.st.Offset()
 	a.goBG(func() { a.maintenanceLoop(ctx) })
 	if a.cfg.AutoReembed {
 		a.goBG(func() {
@@ -253,13 +232,7 @@ func (a *App) Run(ctx context.Context) error {
 			}
 		})
 	}
-	if a.tg == nil {
-		slog.Info("running API-only (no TELEGRAM_TOKEN)")
-		<-ctx.Done()
-		a.drain()
-		return nil
-	}
-	a.pollTelegram(ctx, offset)
+	<-ctx.Done()
 	a.drain()
 	return nil
 }
@@ -311,29 +284,10 @@ func (a *App) touch(chat int64) {
 	a.mu.Unlock()
 }
 
-func (a *App) send(ctx context.Context, chat int64, text string) {
-	if err := a.channel().Send(ctx, chat, text); err != nil {
-		slog.Warn("send failed", "err", err)
-	}
-}
-
-// RichSender is implemented by the real Telegram client; test fakes may skip it.
-type RichSender interface {
-	SendRich(ctx context.Context, chat int64, text string) error
-}
-
-// sendReply delivers model-written text. With TELEGRAM_RICH on and a client that supports it, the text goes out as a
-// rich message (tables, LaTeX); anything else — status lines, errors, receipts — keeps using plain send.
-func (a *App) sendReply(ctx context.Context, chat int64, text string) {
-	if a.cfg.TGRich {
-		if rs, ok := a.channel().(RichSender); ok {
-			if err := rs.SendRich(ctx, chat, text); err != nil {
-				slog.Warn("rich send failed", "err", err)
-			}
-			return
-		}
-	}
-	a.send(ctx, chat, text)
+// send tells the user something right now, outside any turn (a command's output, a file receipt, a failure notice). It
+// is a notice event on the conversation's stream, so it reaches every frontend that follows it.
+func (a *App) send(_ context.Context, chat int64, text string) {
+	a.hub.publish(chat, TurnEvent{Kind: EvNotice, Text: text})
 }
 
 // ---------------------------------------------------------------- one chat turn
@@ -361,8 +315,7 @@ type TurnOpts struct {
 	Tools json.RawMessage // tools declared by the client (OpenAI format)
 	Tail  []llm.Message   // the client's messages after the user message: assistant tool_calls + tool results
 
-	Deliver bool // the frontend can send files produced by plugin tools (Telegram)
-	Voice   bool // the frontend can send voice messages, so the send_voice tool is offered (Telegram)
+	Voice bool // the frontend can play voice messages, so the send_voice tool is offered
 
 	// Instruction makes this a scheduled turn: nobody just spoke. The text is shown to the model as the latest
 	// message but is never stored as something the user said; only the reply joins the conversation.
@@ -524,12 +477,9 @@ func (a *App) respondTools(ctx context.Context, chat int64, text string, imgs []
 	msgs = append(msgs, opts.Tail...)
 
 	a.ensurePlugins(ctx)
-	ts := &turnState{chat: chat, deliver: (opts.Deliver && a.canSendFiles()) || opts.Outbox, outbox: opts.Outbox, voice: opts.Voice && (a.voiceReady() || opts.Outbox && a.tts != nil)}
+	ts := &turnState{chat: chat, deliver: opts.Outbox, outbox: opts.Outbox, voice: opts.Voice && opts.Outbox && a.tts != nil}
 	if opts.Outbox {
 		ts.sendVoice = a.outboxVoice(chat, opts)
-	}
-	if opts.Deliver {
-		ts.notify = func(s string) { a.send(ctx, chat, s) }
 	}
 	if opts.Outbox {
 		ts.notify = func(s string) { opts.emitTurn(TurnEvent{Kind: EvNotice, Text: s}) }

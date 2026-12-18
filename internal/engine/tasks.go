@@ -139,14 +139,9 @@ func scheduledResume(t store.Task) string {
 		"不要从头开始，也不要重复已经完成的步骤；用 task_update 记录进度。]", t.Title, t.ID)
 }
 
-// runScheduledTurn runs a system-started turn where the conversation lives: Telegram for an allowed user, the API
-// stream otherwise.
+// runScheduledTurn runs a system-started turn; its events reach whoever follows the conversation.
 func (a *App) runScheduledTurn(chat int64, label, instruction string) {
-	if a.channel() != nil && a.cfg.AllowedIDs[chat] {
-		a.runScheduledText(chat, label, instruction)
-	} else {
-		a.runScheduledAPIText(chat, label, instruction)
-	}
+	a.runScheduledAPIText(chat, label, instruction)
 }
 
 // TaskTick starts the reports that are due. It runs every minute; a task is marked reported before its turn starts, so
