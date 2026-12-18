@@ -35,12 +35,16 @@ const help = `可用命令：
 // ---------------------------------------------------------------- commands
 
 func (a *App) command(ctx context.Context, chat int64, text string) {
+	a.runCommand(ctx, chat, text, func(s string) { a.send(ctx, chat, s) })
+}
+
+// runCommand runs one chat command; every piece of its output goes through reply, so a frontend other than Telegram
+// (POST /v1/command) can collect it. The caller holds the conversation's lock.
+func (a *App) runCommand(ctx context.Context, chat int64, text string, reply func(string)) {
 	head, rest, _ := strings.Cut(text, " ")
 	cmd, _, _ := strings.Cut(head, "@")
 	cmd = strings.ToLower(cmd)
 	rest = strings.TrimSpace(rest)
-	reply := func(s string) { a.send(ctx, chat, s) }
-
 	switch cmd {
 	case "/start", "/help":
 		reply(help)

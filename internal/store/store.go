@@ -412,6 +412,23 @@ func (s *Store) MessagesAfter(chat, after int64, limit int) []Message {
 	return s.afterLocked(chat, after, limit)
 }
 
+// MessagesBefore returns up to limit messages of a chat that come before message id `before` (0 = from the end),
+// oldest first, and whether there are still older ones. It reads the whole log, including turns already summarised.
+func (s *Store) MessagesBefore(chat, before int64, limit int) ([]Message, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	all := s.msgs[chat]
+	end := len(all)
+	if before > 0 {
+		end = sort.Search(len(all), func(i int) bool { return all[i].ID >= before })
+	}
+	start := 0
+	if limit > 0 && end > limit {
+		start = end - limit
+	}
+	return append([]Message(nil), all[start:end]...), start > 0
+}
+
 func (s *Store) afterLocked(chat, after int64, limit int) []Message {
 	all := s.msgs[chat]
 	i := sort.Search(len(all), func(i int) bool { return all[i].ID > after })

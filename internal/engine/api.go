@@ -43,6 +43,8 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/stream", a.auth(a.apiStream))
 	mux.HandleFunc("POST /v1/files", a.auth(a.apiFileUpload))
 	mux.HandleFunc("GET /v1/files/{id}", a.auth(a.apiFileDownload))
+	mux.HandleFunc("GET /v1/history", a.auth(a.apiHistory))
+	mux.HandleFunc("POST /v1/command", a.auth(a.apiCommand))
 	return mux
 }
 

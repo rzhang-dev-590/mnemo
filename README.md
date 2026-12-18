@@ -106,6 +106,8 @@ server:
 - `POST /v1/messages` `{"text":"…","chat":"<key>"?}`：立即返回 202，回合在服务器上跑。
 - `GET /v1/stream`：SSE 事件流（`user`、`delta`、`reset`、`tool_call`、`tool_result`、`file`、`text`、`notice`、`error`）。每个事件带会话内递增的 `id`，断线重连发 `Last-Event-ID` 即可补上错过的。Telegram 和定时任务的回合也会出现在同一条流上。`delta` 是正在写的回复的实时预览，`reset` 表示丢弃已显示的预览，`text` 才是最终回复，以它为准。
 - `POST /v1/files`（multipart，`file` 字段，可带 `text`）：上传文件；图片走读图模型，其他文件交给声明了文件处理的插件。`GET /v1/files/{id}`：下载工具生成的文件（内存保存，最多 64 个、200 MB、24 小时）。
+- `GET /v1/history?chat=…&before=<消息id>&limit=50`：按页取已存的对话（最新一页在前，页内从旧到新；折叠进摘要的消息也在，日志不裁剪），返回 `has_more`。
+- `POST /v1/command` `{"text":"/status","chat":"…"?}`：运行聊天命令（与 Telegram 相同：`/memory`、`/status`、`/reset` 等），以文本返回输出。
 - `POST /v1/trigger`：`chat` 填 Telegram 用户 ID 就发到 Telegram；填字符串 key（或用头/查询参数）就在该 API 会话里跑，结果和文件走上面的事件流与下载。
 - `/v1/chat/completions` 返回真实的 `usage`（含缓存命中/未命中与推理 token）。
 - 工具调用的完整记录（参数、结果、每轮如何结束）写在数据目录的 `toolcalls.jsonl`，提示词里只留简短的“执行记录”。
@@ -312,6 +314,8 @@ Any frontend (a web page, a script, a separate Telegram client) can send a messa
 - `POST /v1/messages` `{"text":"…","chat":"<key>"?}`: answers 202 at once; the turn runs on the server.
 - `GET /v1/stream`: SSE of turn events (`user`, `delta`, `reset`, `tool_call`, `tool_result`, `file`, `text`, `notice`, `error`). Each event has a per-conversation increasing `id`; reconnect with `Last-Event-ID` to receive what you missed. Turns from Telegram and scheduled tasks appear on the same stream. `delta` is a live preview of the reply being written, `reset` means discard the preview shown so far, and `text` is the final reply and wins.
 - `POST /v1/files` (multipart, field `file`, optional `text`): upload a file; images go to the vision model, other files to a plugin that declares a file handler. `GET /v1/files/{id}` downloads a file a tool produced (kept in memory: at most 64 files, 200 MB, 24 hours).
+- `GET /v1/history?chat=…&before=<message id>&limit=50`: the stored conversation by pages (newest page first, oldest first within a page; messages already folded into the summary are included, the log is never trimmed), with `has_more`.
+- `POST /v1/command` `{"text":"/status","chat":"…"?}`: runs a chat command (the same as in Telegram: `/memory`, `/status`, `/reset`, ...) and returns its output as text.
 - `POST /v1/trigger`: a Telegram user ID in `chat` sends the result to Telegram; a string key (or the header / query parameter) runs it in that API conversation, with the result and files on the stream and download endpoints above.
 - `/v1/chat/completions` returns real `usage` (including cache hit/miss and reasoning tokens).
 - Every tool call in full (arguments, results, how each turn ended) is appended to `toolcalls.jsonl` in the data directory; the prompt only carries a short progress record.

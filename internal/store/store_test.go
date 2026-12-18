@@ -83,3 +83,32 @@ func contains(s, sub string) bool {
 	}
 	return false
 }
+
+func TestMessagesBeforePagesBackThroughTheWholeLog(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	var ids []int64
+	for i := 0; i < 5; i++ {
+		id, _ := s.AddMessage(1, "user", "m")
+		ids = append(ids, id)
+	}
+	s.AddMessage(2, "user", "other chat")
+	page, more := s.MessagesBefore(1, 0, 2)
+	if len(page) != 2 || page[0].ID != ids[3] || page[1].ID != ids[4] || !more {
+		t.Fatalf("%+v %v", page, more)
+	}
+	page, more = s.MessagesBefore(1, ids[3], 2)
+	if len(page) != 2 || page[0].ID != ids[1] || page[1].ID != ids[2] || !more {
+		t.Fatalf("%+v %v", page, more)
+	}
+	page, more = s.MessagesBefore(1, ids[1], 5)
+	if len(page) != 1 || page[0].ID != ids[0] || more {
+		t.Fatalf("%+v %v", page, more)
+	}
+	if page, _ := s.MessagesBefore(3, 0, 5); len(page) != 0 {
+		t.Fatal("unknown chat")
+	}
+}
