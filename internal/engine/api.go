@@ -29,7 +29,7 @@ const rawSuffix = "-raw"
 //	GET  /v1/memory?q=…         list/search memories      DELETE /v1/memory/{id}
 //	POST /v1/messages           send a message, answer 202; follow the turn on GET /v1/stream (SSE), see api_stream.go
 //	POST /v1/files, GET /v1/files/{id}   upload a file to the conversation / download a file a tool produced, see api_files.go
-//	POST /v1/trigger            start a turn in the Telegram conversation: {"prompt","label","chat"?} (scheduled tasks)
+//	POST /v1/trigger            start a scheduled turn: {"prompt","label","chat"?: Telegram ID or conversation key}
 //	GET  /healthz               (no auth)
 func (a *App) Handler() http.Handler {
 	mux := http.NewServeMux()

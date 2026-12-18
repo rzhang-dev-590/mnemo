@@ -99,6 +99,17 @@ server:
 
 此模式下 `web_fetch` 由程序内置抓取：只接受 http(s)，拒绝回环/内网/链路本地/CGNAT 地址（含重定向，防 SSRF），2 MiB 上限、20 秒超时，仅取 HTML/文本并转为纯文字。局限：不执行 JavaScript，非 UTF-8 编码（如 GBK）页面会乱码；SearXNG 只是聚合器，搜索词仍会发给它所用的公共搜索引擎。确需抓取内网地址时设 `FETCH_ALLOW_PRIVATE=true`。
 
+#### 客户端 API：消息、事件流、文件
+
+任何前端（网页、脚本、独立的 Telegram 客户端）都可以不用等整段回复，而是发消息后订阅事件。会话用 `?chat=<key>`、`X-Mnemo-Chat` 头或 body 里的 `chat` 区分；不填则是默认会话（与 Telegram 共享）。
+
+- `POST /v1/messages` `{"text":"…","chat":"<key>"?}`：立即返回 202，回合在服务器上跑。
+- `GET /v1/stream`：SSE 事件流（`user`、`delta`、`reset`、`tool_call`、`tool_result`、`file`、`text`、`notice`、`error`）。每个事件带会话内递增的 `id`，断线重连发 `Last-Event-ID` 即可补上错过的。Telegram 和定时任务的回合也会出现在同一条流上。`delta` 是正在写的回复的实时预览，`reset` 表示丢弃已显示的预览，`text` 才是最终回复，以它为准。
+- `POST /v1/files`（multipart，`file` 字段，可带 `text`）：上传文件；图片走读图模型，其他文件交给声明了文件处理的插件。`GET /v1/files/{id}`：下载工具生成的文件（内存保存，最多 64 个、200 MB、24 小时）。
+- `POST /v1/trigger`：`chat` 填 Telegram 用户 ID 就发到 Telegram；填字符串 key（或用头/查询参数）就在该 API 会话里跑，结果和文件走上面的事件流与下载。
+- `/v1/chat/completions` 返回真实的 `usage`（含缓存命中/未命中与推理 token）。
+- 工具调用的完整记录（参数、结果、每轮如何结束）写在数据目录的 `toolcalls.jsonl`，提示词里只留简短的“执行记录”。
+
 ### 插件：文档、表格、图像等外部工具（可选）
 
 mnemo 本身只做对话与记忆。要让模型生成 Word / PowerPoint / Excel / PDF / LaTeX、画图，或接你自己的工具，部署一个或多个**插件服务**（独立 HTTP 服务，语言不限），然后：
@@ -293,6 +304,17 @@ server:
 ```
 
 In this mode `web_fetch` is built in: http(s) only, loopback/private/link-local/CGNAT addresses are refused (redirects included, SSRF guard), 2 MiB cap, 20 s timeout, HTML/text only, converted to plain text. Limits: no JavaScript execution, non-UTF-8 pages (e.g. GBK) come out garbled; SearXNG is an aggregator, so queries still reach the public engines behind it. Set `FETCH_ALLOW_PRIVATE=true` if you really need internal URLs.
+
+#### Client API: messages, event stream, files
+
+Any frontend (a web page, a script, a separate Telegram client) can send a message and follow the turn as events instead of waiting for one reply. Conversations are told apart by `?chat=<key>`, the `X-Mnemo-Chat` header or a `chat` field in the body; without one you get the default conversation (shared with Telegram).
+
+- `POST /v1/messages` `{"text":"…","chat":"<key>"?}`: answers 202 at once; the turn runs on the server.
+- `GET /v1/stream`: SSE of turn events (`user`, `delta`, `reset`, `tool_call`, `tool_result`, `file`, `text`, `notice`, `error`). Each event has a per-conversation increasing `id`; reconnect with `Last-Event-ID` to receive what you missed. Turns from Telegram and scheduled tasks appear on the same stream. `delta` is a live preview of the reply being written, `reset` means discard the preview shown so far, and `text` is the final reply and wins.
+- `POST /v1/files` (multipart, field `file`, optional `text`): upload a file; images go to the vision model, other files to a plugin that declares a file handler. `GET /v1/files/{id}` downloads a file a tool produced (kept in memory: at most 64 files, 200 MB, 24 hours).
+- `POST /v1/trigger`: a Telegram user ID in `chat` sends the result to Telegram; a string key (or the header / query parameter) runs it in that API conversation, with the result and files on the stream and download endpoints above.
+- `/v1/chat/completions` returns real `usage` (including cache hit/miss and reasoning tokens).
+- Every tool call in full (arguments, results, how each turn ended) is appended to `toolcalls.jsonl` in the data directory; the prompt only carries a short progress record.
 
 ### Plugins: documents, spreadsheets, images, your own tools (optional)
 

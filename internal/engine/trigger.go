@@ -16,18 +16,18 @@ const (
 	triggerTimeout   = 10 * time.Minute
 )
 
-// apiTrigger starts a turn in the Telegram conversation on behalf of something other than the user (a scheduler plugin,
-// cron, a script): POST /v1/trigger {"prompt": "...", "label": "晨报", "chat": 123}. "chat" defaults to the first
-// allowed user. It answers 202 at once; the reply (and any files tools produced) goes to Telegram when ready.
+// apiTrigger starts a turn on behalf of something other than the user (a scheduler plugin, cron, a script):
+// POST /v1/trigger {"prompt": "...", "label": "晨报", "chat": 123 | "<key>"}. It answers 202 at once.
+//
+// Where the result goes depends on the conversation. A number (or no "chat" while a Telegram bot is configured) means
+// the Telegram conversation of that allowed user: the reply and files are sent there. A string key (also ?chat= or
+// X-Mnemo-Chat), or no Telegram bot at all, means an API conversation: the turn's events appear on GET /v1/stream and
+// files wait in the outbox for GET /v1/files/{id}, exactly like a turn the client started itself.
 func (a *App) apiTrigger(w http.ResponseWriter, r *http.Request) {
-	if a.channel() == nil {
-		apiError(w, 409, "no Telegram bot is configured, so there is nowhere to send the result")
-		return
-	}
 	var req struct {
-		Prompt string `json:"prompt"`
-		Label  string `json:"label"`
-		Chat   *int64 `json:"chat"`
+		Prompt string          `json:"prompt"`
+		Label  string          `json:"label"`
+		Chat   json.RawMessage `json:"chat"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil {
 		apiError(w, 400, "body must be {\"prompt\": \"...\", \"label\": \"...\"}")
@@ -42,11 +42,21 @@ func (a *App) apiTrigger(w http.ResponseWriter, r *http.Request) {
 		apiError(w, 400, fmt.Sprintf("prompt is longer than %d characters", triggerMaxPrompt))
 		return
 	}
-	chat := a.defaultChat()
-	if req.Chat != nil {
-		chat = *req.Chat
+	var chat int64
+	var key string
+	switch raw := strings.TrimSpace(string(req.Chat)); {
+	case raw == "" || raw == "null":
+		chat = a.chatKey(r, "") // ?chat= or the header, else the default conversation
+	case json.Unmarshal(req.Chat, &chat) == nil:
+		// a Telegram ID
+	case json.Unmarshal(req.Chat, &key) == nil:
+		chat = a.chatKey(r, key)
+	default:
+		apiError(w, 400, `"chat" must be a Telegram user ID or a conversation key`)
+		return
 	}
-	if !a.cfg.AllowedIDs[chat] {
+	telegram := a.channel() != nil && a.cfg.AllowedIDs[chat]
+	if !telegram && chat > 0 && a.channel() != nil {
 		apiError(w, 403, "chat is not an allowed Telegram user")
 		return
 	}
@@ -55,9 +65,38 @@ func (a *App) apiTrigger(w http.ResponseWriter, r *http.Request) {
 	}
 	label := truncate(strings.ReplaceAll(req.Label, "\n", " "), triggerMaxLabel)
 	slog.Info("scheduled task accepted", "label", label, "chat", chat)
-	a.goBG(func() { a.runScheduled(chat, label, req.Prompt) })
+	if telegram {
+		a.goBG(func() { a.runScheduled(chat, label, req.Prompt) })
+	} else {
+		a.goBG(func() { a.runScheduledAPI(chat, label, req.Prompt) })
+	}
 	w.WriteHeader(http.StatusAccepted)
 	writeJSON(w, map[string]string{"status": "accepted"})
+}
+
+// scheduledInstruction is what the model is shown for a scheduled turn; it is never stored as something the user said.
+func scheduledInstruction(label, prompt string) string {
+	return fmt.Sprintf("[定时任务「%s」到点了。这是用户事先设好的任务，不是用户刚刚发来的消息。请直接完成它，像平时聊天一样把结果发给用户；"+
+		"不要说“收到任务”之类的话，也不要把这段说明复述出来。]\n%s", label, prompt)
+}
+
+// runScheduledAPI runs a scheduled turn in an API conversation. Nothing is sent anywhere: the events (including text
+// and files) reach whoever follows the conversation's stream, now or later through Last-Event-ID.
+func (a *App) runScheduledAPI(chat int64, label, prompt string) {
+	l := a.chatLock(chat)
+	l.Lock()
+	defer l.Unlock()
+	a.touch(chat)
+	defer a.touch(chat)
+	ctx, cancel := context.WithTimeout(a.bg, triggerTimeout)
+	defer cancel()
+	r, err := a.RespondTools(ctx, chat, "", nil, TurnOpts{Instruction: scheduledInstruction(label, prompt), Outbox: true, Stream: true})
+	if err != nil {
+		slog.Warn("scheduled turn failed", "label", label, "err", err)
+		a.hub.publish(chat, TurnEvent{Kind: EvError, Text: fmt.Sprintf("定时任务「%s」没有成功：%s", label, truncate(err.Error(), 200))})
+		return
+	}
+	slog.Info("scheduled task finished", "label", label, "chars", len([]rune(r.Text)), "files", len(r.Files))
 }
 
 // runScheduled runs one scheduled turn like a normal one (persona, memory, tools, plugins) and sends the result.
@@ -71,8 +110,7 @@ func (a *App) runScheduled(chat int64, label, prompt string) {
 	ctx, cancel := context.WithTimeout(a.bg, triggerTimeout)
 	defer cancel()
 	a.channel().Typing(ctx, chat)
-	instruction := fmt.Sprintf("[定时任务「%s」到点了。这是用户事先设好的任务，不是用户刚刚发来的消息。请直接完成它，像平时聊天一样把结果发给用户；"+
-		"不要说“收到任务”之类的话，也不要把这段说明复述出来。]\n%s", label, prompt)
+	instruction := scheduledInstruction(label, prompt)
 	r, err := a.RespondTools(ctx, chat, "", nil, TurnOpts{Instruction: instruction, Deliver: a.canSendFiles(), Voice: a.voiceReady()})
 	if err != nil {
 		slog.Warn("scheduled turn failed", "label", label, "err", err)
