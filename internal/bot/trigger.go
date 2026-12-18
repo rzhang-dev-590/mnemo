@@ -20,7 +20,7 @@ const (
 // cron, a script): POST /v1/trigger {"prompt": "...", "label": "晨报", "chat": 123}. "chat" defaults to the first
 // allowed user. It answers 202 at once; the reply (and any files tools produced) goes to Telegram when ready.
 func (a *App) apiTrigger(w http.ResponseWriter, r *http.Request) {
-	if a.tg == nil {
+	if a.channel() == nil {
 		apiError(w, 409, "no Telegram bot is configured, so there is nowhere to send the result")
 		return
 	}
@@ -70,7 +70,7 @@ func (a *App) runScheduled(chat int64, label, prompt string) {
 	defer a.emit("turn_done", chat, map[string]any{"origin": "scheduled", "replied": true}) // a failure notice or a "nothing came back" note is sent too
 	ctx, cancel := context.WithTimeout(a.bg, triggerTimeout)
 	defer cancel()
-	a.tg.Typing(ctx, chat)
+	a.channel().Typing(ctx, chat)
 	instruction := fmt.Sprintf("[定时任务「%s」到点了。这是用户事先设好的任务，不是用户刚刚发来的消息。请直接完成它，像平时聊天一样把结果发给用户；"+
 		"不要说“收到任务”之类的话，也不要把这段说明复述出来。]\n%s", label, prompt)
 	r, err := a.RespondTools(ctx, chat, "", nil, TurnOpts{Instruction: instruction, Deliver: a.canSendFiles(), Voice: a.voiceReady()})

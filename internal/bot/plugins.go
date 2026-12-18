@@ -274,7 +274,7 @@ type turnState struct {
 }
 
 func (a *App) canSendFiles() bool {
-	_, ok := a.tg.(FileSender)
+	_, ok := a.channel().(FileSender)
 	return ok
 }
 

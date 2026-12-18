@@ -34,7 +34,7 @@ func (a *App) voiceReady() bool {
 	if a.tts == nil {
 		return false
 	}
-	_, ok := a.tg.(VoiceSender)
+	_, ok := a.channel().(VoiceSender)
 	return ok
 }
 
