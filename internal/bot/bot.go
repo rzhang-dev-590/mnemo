@@ -85,6 +85,7 @@ type App struct {
 	emb           llm.Embedder
 	mm            *memory.Manager
 	hub           *eventHub // turn events for subscribed clients, see hub.go
+	out           *outbox   // files produced by tools, for download by API clients, see outbox.go
 	tg            Messenger
 	now           func() time.Time
 	personaPath   string
@@ -122,6 +123,7 @@ func New(cfg *config.Config, d Deps) (*App, error) {
 		bg:           context.Background(),
 		tr:           &tracker{st: d.Store},
 		hub:          newEventHub(),
+		out:          newOutbox(d.Now),
 		httpc:        &http.Client{},
 	}
 	a.stt, a.tts = d.STT, d.TTS
@@ -356,6 +358,10 @@ type TurnOpts struct {
 
 	// OnEvent, if set, is called for every tool call, tool result, produced file and the final text of the turn.
 	OnEvent func(TurnEvent)
+
+	// Outbox marks a turn started through the client API: files tools produce are kept for download (GET /v1/files/{id})
+	// and plugin notices become events, instead of going to Telegram.
+	Outbox bool
 }
 
 // Reply is a final text answer, or (ToolCalls set) a request for the client to run tools and call again.
@@ -477,9 +483,12 @@ func (a *App) RespondTools(ctx context.Context, chat int64, text string, imgs []
 	msgs = append(msgs, opts.Tail...)
 
 	a.ensurePlugins(ctx)
-	ts := &turnState{chat: chat, deliver: opts.Deliver && a.canSendFiles(), voice: opts.Voice && a.voiceReady()}
+	ts := &turnState{chat: chat, deliver: (opts.Deliver && a.canSendFiles()) || opts.Outbox, outbox: opts.Outbox, voice: opts.Voice && a.voiceReady()}
 	if opts.Deliver {
 		ts.notify = func(s string) { a.send(ctx, chat, s) }
+	}
+	if opts.Outbox {
+		ts.notify = func(s string) { opts.emitTurn(TurnEvent{Kind: EvNotice, Text: s}) }
 	}
 	tools, err := a.mergeTools(opts.Tools)
 	if err != nil {
@@ -557,7 +566,7 @@ func (a *App) RespondTools(ctx context.Context, chat int64, text string, imgs []
 			out := a.runTool(ctx, c, ts)
 			opts.emitTurn(TurnEvent{Kind: EvToolResult, CallID: c.ID, Name: c.Function.Name, Text: truncate(out, resultPreviewRunes), Elapsed: a.now().Sub(began)})
 			for _, f := range ts.files[nfiles:] {
-				opts.emitTurn(TurnEvent{Kind: EvFile, CallID: c.ID, Name: f.Name, Mime: f.Mime, Size: len(f.Data)})
+				opts.emitTurn(TurnEvent{Kind: EvFile, CallID: c.ID, Name: f.Name, Mime: f.Mime, Size: len(f.Data), FileID: a.out.add(chat, f)})
 			}
 			msgs = append(msgs, llm.Message{Role: "tool", ToolCallID: c.ID, Content: out})
 		}

@@ -45,15 +45,20 @@ func (a *App) apiMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	chat := a.chatKey(r, req.Chat)
 	writeJSON2(w, 202, map[string]any{"status": "accepted"})
+	a.runAPITurn(chat, text, nil)
+}
+
+// runAPITurn runs a turn for an API client in the background, in its conversation's order. Failures reach the client as
+// an error event; files tools produce go to the outbox.
+func (a *App) runAPITurn(chat int64, text string, imgs []Image) {
 	a.goBG(func() {
 		l := a.chatLock(chat)
 		l.Lock()
 		defer l.Unlock()
 		a.touch(chat)
 		defer a.touch(chat)
-		ctx := a.bg
-		if _, err := a.RespondTools(ctx, chat, text, nil, TurnOpts{}); err != nil {
-			slog.Warn("API message turn failed", "err", err)
+		if _, err := a.RespondTools(a.bg, chat, text, imgs, TurnOpts{Outbox: true}); err != nil {
+			slog.Warn("API turn failed", "err", err)
 			a.hub.publish(chat, TurnEvent{Kind: EvError, Text: truncate(err.Error(), 300)})
 		}
 	})

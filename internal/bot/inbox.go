@@ -26,13 +26,18 @@ var errNoReceiver = errors.New("收到文件了，但没有插件愿意接收（
 
 // forwardFile offers a file to each plugin server in turn and returns the receiver's description of where it went.
 func (a *App) forwardFile(ctx context.Context, chat int64, name, mime string, data []byte) (string, error) {
+	return a.forwardFileFrom(ctx, chat, "telegram", name, mime, data)
+}
+
+// forwardFileFrom is forwardFile for any frontend; channel is what the plugin is told ("telegram", "api").
+func (a *App) forwardFileFrom(ctx context.Context, chat int64, channel, name, mime string, data []byte) (string, error) {
 	var urls []string
 	for u := range a.plug.urls {
 		urls = append(urls, u)
 	}
 	sort.Strings(urls)
 	body, _ := json.Marshal(map[string]any{"name": name, "mime": mime, "data": data, // []byte is base64 in JSON
-		"context": map[string]any{"chat": chat, "channel": "telegram", "tz": a.cfg.Loc.String()}})
+		"context": map[string]any{"chat": chat, "channel": channel, "tz": a.cfg.Loc.String()}})
 	for _, base := range urls {
 		cctx, cancel := context.WithTimeout(ctx, a.cfg.PluginTimeout)
 		text, accepted, err := a.postFile(cctx, base, body)

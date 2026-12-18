@@ -15,6 +15,7 @@ const (
 	EvText       TurnEventKind = "text"        // the final reply text (not streamed token by token yet)
 	EvUser       TurnEventKind = "user"        // a user message was stored (so other frontends can show it)
 	EvError      TurnEventKind = "error"       // the turn failed; Text says why
+	EvNotice     TurnEventKind = "notice"      // something the user should see right away (a plugin notice, a file receipt)
 )
 
 // TurnEvent is one step of a turn. Events are produced by the engine from what really happened, never from what the
@@ -28,6 +29,7 @@ type TurnEvent struct {
 	Args    string        `json:"args,omitempty"`       // tool_call: the raw JSON arguments
 	Text    string        `json:"text,omitempty"`       // tool_result: preview of the result; text, user, error: the content
 	Mime    string        `json:"mime,omitempty"`       // file
+	FileID  string        `json:"file_id,omitempty"`    // file: download it with GET /v1/files/{file_id}
 	Size    int           `json:"size,omitempty"`       // file: bytes
 	Elapsed time.Duration `json:"-"`                    // tool_result
 	Millis  int64         `json:"elapsed_ms,omitempty"` // Elapsed in milliseconds, filled in on emit

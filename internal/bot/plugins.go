@@ -266,7 +266,8 @@ func (a *App) pluginStatus() string {
 // turnState is what a tool call needs to know about the turn it runs in, and where its files go.
 type turnState struct {
 	chat    int64
-	deliver bool // the frontend can send files (Telegram with a file-capable messenger)
+	deliver bool // the frontend can send files (Telegram with a file-capable messenger, or an API client via the outbox)
+	outbox  bool // the turn belongs to an API client: files go to the outbox, notices become events
 	files   []OutFile
 	voice   bool         // send_voice is offered and can deliver (Telegram with TTS configured)
 	spoken  []string     // texts already sent as voice messages by send_voice this turn
@@ -302,7 +303,7 @@ func (a *App) callPlugin(ctx context.Context, c toolCall, ts *turnState) string 
 		return "参数不是合法的 JSON 对象"
 	}
 	channel := "api"
-	if ts.deliver {
+	if ts.deliver && !ts.outbox {
 		channel = "telegram"
 	}
 	body, _ := json.Marshal(map[string]any{"arguments": args, "context": map[string]any{"chat": ts.chat, "channel": channel, "tz": a.cfg.Loc.String()}})
