@@ -424,6 +424,13 @@ func (a *App) RespondTools(ctx context.Context, chat int64, text string, imgs []
 			own(e)
 		}
 	}
+	tr := &turnTrace{}
+	r, err := a.respondTools(ctx, chat, text, imgs, opts, tr)
+	a.finishTrace(chat, tr, err)
+	return r, err
+}
+
+func (a *App) respondTools(ctx context.Context, chat int64, text string, imgs []Image, opts TurnOpts, tr *turnTrace) (Reply, error) {
 	var composed string
 	var userID int64
 	cont := false
@@ -455,6 +462,9 @@ func (a *App) RespondTools(ctx context.Context, chat int64, text string, imgs []
 		userID = id
 		opts.emitTurn(TurnEvent{Kind: EvUser, Text: composed})
 	}
+	if tr.base = userID; tr.base == 0 {
+		tr.base = a.lastMsgID(chat) // a scheduled turn follows whatever was said last
+	}
 	query := composed
 	if len([]rune(composed)) < 12 {
 		if prev, ok := a.st.LastByRole(chat, "user", userID); ok {
@@ -478,7 +488,8 @@ func (a *App) RespondTools(ctx context.Context, chat int64, text string, imgs []
 	msgs := prompt.Build(prompt.Input{
 		Persona: persona, Style: a.style.Text(), Core: a.st.Core(), Summary: a.st.Summary(chat), Pins: a.st.Pins(),
 		Recent: recent, RecentBudget: a.cfg.RecentTokens * 3 / 2, Memories: mems, Learning: a.st.ListLearning(8),
-		Now: a.now().In(a.cfg.Loc), UserText: composed,
+		Progress: prompt.FormatProgress(a.st.ToolProgress(chat, 3)),
+		Now:      a.now().In(a.cfg.Loc), UserText: composed,
 	})
 	msgs = append(msgs, opts.Tail...)
 
@@ -520,6 +531,7 @@ func (a *App) RespondTools(ctx context.Context, chat int64, text string, imgs []
 	for {
 		limited := rounds >= a.cfg.MaxToolRounds
 		if limited {
+			tr.limited = true
 			msgs = append(msgs, llm.Text("system", finishNow))
 		} else if g := min(a.cfg.ToolGraceRounds, a.cfg.MaxToolRounds/2); len(tools) > 0 && !warned && g > 0 && rounds >= a.cfg.MaxToolRounds-g {
 			warned = true // once per turn, so the prompt prefix stays stable afterwards
@@ -557,6 +569,7 @@ func (a *App) RespondTools(ctx context.Context, chat int64, text string, imgs []
 			}
 		}
 		if !allBuiltin { // the client runs these; it will call again with the results
+			tr.handoff = true
 			return Reply{Text: res.Text, ToolCalls: res.ToolCalls, Reasoning: res.Reasoning}, nil
 		}
 		msgs = append(msgs, llm.Message{Role: "assistant", Content: res.Text, ToolCalls: res.ToolCalls, ReasoningContent: res.Reasoning})
@@ -564,6 +577,7 @@ func (a *App) RespondTools(ctx context.Context, chat int64, text string, imgs []
 			opts.emitTurn(TurnEvent{Kind: EvToolCall, CallID: c.ID, Name: c.Function.Name, Args: c.Function.Arguments})
 			nfiles, began := len(ts.files), a.now()
 			out := a.runTool(ctx, c, ts)
+			a.recordCall(chat, tr, c, out, a.now().Sub(began))
 			opts.emitTurn(TurnEvent{Kind: EvToolResult, CallID: c.ID, Name: c.Function.Name, Text: truncate(out, resultPreviewRunes), Elapsed: a.now().Sub(began)})
 			for _, f := range ts.files[nfiles:] {
 				opts.emitTurn(TurnEvent{Kind: EvFile, CallID: c.ID, Name: f.Name, Mime: f.Mime, Size: len(f.Data), FileID: a.out.add(chat, f)})
@@ -572,7 +586,7 @@ func (a *App) RespondTools(ctx context.Context, chat int64, text string, imgs []
 		}
 		rounds++
 	}
-	reply := a.rescueVoiceMarker(ctx, res.Text, ts)
+	reply := prompt.StripProgress(a.rescueVoiceMarker(ctx, res.Text, ts))
 	reply, vname := stripVoiceName(reply, a.voiceNames())
 	reply, lean := stripLean(reply)
 	if vname == "" { // the two markers may come in either order
