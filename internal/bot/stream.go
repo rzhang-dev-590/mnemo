@@ -13,19 +13,24 @@ const (
 	EvToolResult TurnEventKind = "tool_result" // the tool finished; Text is a short preview, Elapsed how long it took
 	EvFile       TurnEventKind = "file"        // a tool produced a file for the user (Name, Mime, Size)
 	EvText       TurnEventKind = "text"        // the final reply text (not streamed token by token yet)
+	EvUser       TurnEventKind = "user"        // a user message was stored (so other frontends can show it)
+	EvError      TurnEventKind = "error"       // the turn failed; Text says why
 )
 
 // TurnEvent is one step of a turn. Events are produced by the engine from what really happened, never from what the
 // model says happened, and they are not stored in the conversation history.
 type TurnEvent struct {
-	Kind    TurnEventKind
-	CallID  string        // tool_call / tool_result: the model's call id
-	Name    string        // tool name, or the file name for EvFile
-	Args    string        // tool_call: the raw JSON arguments
-	Text    string        // tool_result: preview of the result; text: the reply
-	Mime    string        // file
-	Size    int           // file: bytes
-	Elapsed time.Duration // tool_result
+	Seq     int64         `json:"seq"` // per conversation, assigned by the hub; use it as SSE Last-Event-ID
+	Chat    int64         `json:"-"`   // set by the hub; clients address conversations by their own key
+	Kind    TurnEventKind `json:"kind"`
+	CallID  string        `json:"call_id,omitempty"`    // tool_call / tool_result: the model's call id
+	Name    string        `json:"name,omitempty"`       // tool name, or the file name for EvFile
+	Args    string        `json:"args,omitempty"`       // tool_call: the raw JSON arguments
+	Text    string        `json:"text,omitempty"`       // tool_result: preview of the result; text, user, error: the content
+	Mime    string        `json:"mime,omitempty"`       // file
+	Size    int           `json:"size,omitempty"`       // file: bytes
+	Elapsed time.Duration `json:"-"`                    // tool_result
+	Millis  int64         `json:"elapsed_ms,omitempty"` // Elapsed in milliseconds, filled in on emit
 }
 
 const resultPreviewRunes = 300
@@ -33,6 +38,7 @@ const resultPreviewRunes = 300
 // emitTurn delivers an event to the turn's subscriber, if any. A slow or panicking subscriber must not break the turn,
 // so callers should keep OnEvent cheap; it runs on the turn's goroutine.
 func (o TurnOpts) emitTurn(e TurnEvent) {
+	e.Millis = e.Elapsed.Milliseconds()
 	if o.OnEvent != nil {
 		o.OnEvent(e)
 	}

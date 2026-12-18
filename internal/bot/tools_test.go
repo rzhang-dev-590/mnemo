@@ -268,9 +268,10 @@ func TestTurnEventsFollowTheToolLoop(t *testing.T) {
 	for _, e := range evs {
 		kinds = append(kinds, e.Kind)
 	}
-	if len(kinds) != 3 || kinds[0] != EvToolCall || kinds[1] != EvToolResult || kinds[2] != EvText {
+	if len(kinds) != 4 || kinds[0] != EvUser || kinds[1] != EvToolCall || kinds[2] != EvToolResult || kinds[3] != EvText {
 		t.Fatalf("events: %v", kinds)
 	}
+	evs = evs[1:] // the leading user event is checked in the stream test
 	if evs[0].Name != "web_search" || evs[0].CallID != "s1" || !strings.Contains(evs[0].Args, "Example") {
 		t.Fatalf("tool_call: %+v", evs[0])
 	}

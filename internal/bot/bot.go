@@ -84,6 +84,7 @@ type App struct {
 	reviewing     atomic.Bool
 	emb           llm.Embedder
 	mm            *memory.Manager
+	hub           *eventHub // turn events for subscribed clients, see hub.go
 	tg            Messenger
 	now           func() time.Time
 	personaPath   string
@@ -120,6 +121,7 @@ func New(cfg *config.Config, d Deps) (*App, error) {
 		turns:        map[int64]int{},
 		bg:           context.Background(),
 		tr:           &tracker{st: d.Store},
+		hub:          newEventHub(),
 		httpc:        &http.Client{},
 	}
 	a.stt, a.tts = d.STT, d.TTS
@@ -409,6 +411,13 @@ func graceNotice(left int) string {
 // RespondTools is Respond with tool calling. When opts.Tail is non-empty and the chat's last stored message is
 // still the user message of this turn, the turn continues (the user message is not stored again).
 func (a *App) RespondTools(ctx context.Context, chat int64, text string, imgs []Image, opts TurnOpts) (Reply, error) {
+	own := opts.OnEvent // every turn, from any frontend, also goes to the subscribers of its conversation
+	opts.OnEvent = func(e TurnEvent) {
+		a.hub.publish(chat, e)
+		if own != nil {
+			own(e)
+		}
+	}
 	var composed string
 	var userID int64
 	cont := false
@@ -438,6 +447,7 @@ func (a *App) RespondTools(ctx context.Context, chat int64, text string, imgs []
 			return Reply{}, fmt.Errorf("无法保存消息：%w", err)
 		}
 		userID = id
+		opts.emitTurn(TurnEvent{Kind: EvUser, Text: composed})
 	}
 	query := composed
 	if len([]rune(composed)) < 12 {

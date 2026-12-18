@@ -27,6 +27,7 @@ const rawSuffix = "-raw"
 //	                            model "<name>-raw" = plain pass-through to the chat backend (no memory)
 //	GET  /v1/models
 //	GET  /v1/memory?q=…         list/search memories      DELETE /v1/memory/{id}
+//	POST /v1/messages           send a message, answer 202; follow the turn on GET /v1/stream (SSE), see api_stream.go
 //	POST /v1/trigger            start a turn in the Telegram conversation: {"prompt","label","chat"?} (scheduled tasks)
 //	GET  /healthz               (no auth)
 func (a *App) Handler() http.Handler {
@@ -37,6 +38,8 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/memory", a.auth(a.apiMemoryList))
 	mux.HandleFunc("DELETE /v1/memory/{id}", a.auth(a.apiMemoryDelete))
 	mux.HandleFunc("POST /v1/trigger", a.auth(a.apiTrigger))
+	mux.HandleFunc("POST /v1/messages", a.auth(a.apiMessage))
+	mux.HandleFunc("GET /v1/stream", a.auth(a.apiStream))
 	return mux
 }
 
