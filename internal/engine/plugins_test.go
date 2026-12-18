@@ -125,7 +125,9 @@ func toolNames(t *testing.T, raw json.RawMessage) []string {
 	}
 	var out []string
 	for _, a := range arr {
-		out = append(out, a.Function.Name)
+		if !taskTools[a.Function.Name] { // the built-in task tools are always there; these tests are about plugin tools
+			out = append(out, a.Function.Name)
+		}
 	}
 	return out
 }
@@ -267,7 +269,7 @@ func TestPluginDiscoveryRetriesAndStatus(t *testing.T) {
 	app.now = func() time.Time { return now }
 
 	app.Handle(context.Background(), msg(42, "你好")) // discovery fails: no tools, conversation still works
-	if len(chat.ToolsSeen[0]) != 0 || atomic.LoadInt32(&p.listHits) != 1 {
+	if len(toolNames(t, chat.ToolsSeen[0])) != 0 || atomic.LoadInt32(&p.listHits) != 1 {
 		t.Fatalf("tools %s hits %d", chat.ToolsSeen[0], p.listHits)
 	}
 	app.Handle(context.Background(), msg(42, "再来")) // within a minute: no new attempt

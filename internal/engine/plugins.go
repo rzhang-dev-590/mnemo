@@ -284,6 +284,9 @@ func (a *App) runTool(ctx context.Context, c toolCall, ts *turnState) string {
 	if c.Function.Name == "send_voice" {
 		return a.runSendVoice(ctx, c, ts)
 	}
+	if taskTools[c.Function.Name] {
+		return a.runTaskTool(c, ts)
+	}
 	if a.plug.has(c.Function.Name) {
 		return a.callPlugin(ctx, c, ts)
 	}

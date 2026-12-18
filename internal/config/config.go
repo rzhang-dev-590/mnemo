@@ -56,6 +56,9 @@ type Config struct {
 	MinSim           float64
 	ExtractEvery     int
 	IdleMinutes      int
+	TasksEnabled     bool // offer the task_* tools to the model
+	TaskAutoResume   bool // continue an open task by itself after a turn was cut off (limit or error)
+	TaskMaxResumes   int  // automatic continuations per interruption streak
 	ConsolidateHours int
 	CoreMaxChars     int
 	MaxPins          int
@@ -246,6 +249,9 @@ func Load(getenv func(string) string) (*Config, error) {
 	c.MinSim = e.float("MIN_SIM", 0.35)
 	c.ExtractEvery = e.integer("EXTRACT_EVERY", 3)
 	c.IdleMinutes = e.integer("IDLE_MINUTES", 20)
+	c.TasksEnabled = e.boolean("TASKS_ENABLED", true)
+	c.TaskAutoResume = e.boolean("TASK_AUTORESUME", false)
+	c.TaskMaxResumes = e.integer("TASK_MAX_RESUMES", 2)
 	c.ConsolidateHours = e.integer("CONSOLIDATE_HOURS", 20)
 	c.CoreMaxChars = e.integer("CORE_MAX_CHARS", 600)
 	c.MaxPins = e.integer("MAX_PINS", 5)

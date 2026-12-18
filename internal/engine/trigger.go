@@ -83,6 +83,10 @@ func scheduledInstruction(label, prompt string) string {
 // runScheduledAPI runs a scheduled turn in an API conversation. Nothing is sent anywhere: the events (including text
 // and files) reach whoever follows the conversation's stream, now or later through Last-Event-ID.
 func (a *App) runScheduledAPI(chat int64, label, prompt string) {
+	a.runScheduledAPIText(chat, label, scheduledInstruction(label, prompt))
+}
+
+func (a *App) runScheduledAPIText(chat int64, label, instruction string) {
 	l := a.chatLock(chat)
 	l.Lock()
 	defer l.Unlock()
@@ -90,7 +94,7 @@ func (a *App) runScheduledAPI(chat int64, label, prompt string) {
 	defer a.touch(chat)
 	ctx, cancel := context.WithTimeout(a.bg, triggerTimeout)
 	defer cancel()
-	r, err := a.RespondTools(ctx, chat, "", nil, TurnOpts{Instruction: scheduledInstruction(label, prompt), Outbox: true, Stream: true})
+	r, err := a.RespondTools(ctx, chat, "", nil, TurnOpts{Instruction: instruction, Outbox: true, Stream: true})
 	if err != nil {
 		slog.Warn("scheduled turn failed", "label", label, "err", err)
 		a.hub.publish(chat, TurnEvent{Kind: EvError, Text: fmt.Sprintf("定时任务「%s」没有成功：%s", label, truncate(err.Error(), 200))})
@@ -101,6 +105,11 @@ func (a *App) runScheduledAPI(chat int64, label, prompt string) {
 
 // runScheduled runs one scheduled turn like a normal one (persona, memory, tools, plugins) and sends the result.
 func (a *App) runScheduled(chat int64, label, prompt string) {
+	a.runScheduledText(chat, label, scheduledInstruction(label, prompt))
+}
+
+// runScheduledText is runScheduled with the finished instruction.
+func (a *App) runScheduledText(chat int64, label, instruction string) {
 	l := a.chatLock(chat)
 	l.Lock()
 	defer l.Unlock()
@@ -110,7 +119,6 @@ func (a *App) runScheduled(chat int64, label, prompt string) {
 	ctx, cancel := context.WithTimeout(a.bg, triggerTimeout)
 	defer cancel()
 	a.channel().Typing(ctx, chat)
-	instruction := scheduledInstruction(label, prompt)
 	r, err := a.RespondTools(ctx, chat, "", nil, TurnOpts{Instruction: instruction, Deliver: a.canSendFiles(), Voice: a.voiceReady()})
 	if err != nil {
 		slog.Warn("scheduled turn failed", "label", label, "err", err)

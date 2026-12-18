@@ -2,6 +2,7 @@
 //
 //	messages.jsonl   append-only raw chat log (provenance; never sent to the model wholesale)
 //	memories.jsonl   append-only event log of memory changes, replayed on start
+//	tasks.jsonl      append-only log of long-running tasks (see tasks.go)
 //	toolcalls.jsonl  append-only record of every tool call (full arguments and results) and how each turn ended
 //	state.json       small atomic snapshot: core profile, summaries, learning, pins, cursors
 //	tg_offset        Telegram update offset
@@ -143,6 +144,9 @@ type Store struct {
 	msgFile  *os.File
 	memFile  *os.File
 	toolFile *os.File
+	taskFile *os.File
+	tasks    map[int64]*Task
+	nextTask int64
 	tools    map[int64][]TurnBrief // light index of toolcalls.jsonl, see toollog.go
 	nextTurn int64
 }
@@ -159,7 +163,7 @@ func open(dir string, readOnly bool) (*Store, error) {
 			return nil, err
 		}
 	}
-	s := &Store{dir: dir, readOnly: readOnly, msgs: map[int64][]Message{}, mems: map[int64]*Memory{}, nextMsg: 1, nextMem: 1, tools: map[int64][]TurnBrief{}, nextTurn: 1}
+	s := &Store{dir: dir, readOnly: readOnly, msgs: map[int64][]Message{}, mems: map[int64]*Memory{}, nextMsg: 1, nextMem: 1, tools: map[int64][]TurnBrief{}, nextTurn: 1, tasks: map[int64]*Task{}, nextTask: 1}
 	s.st = state{SchemaVersion: SchemaVersion}
 	if err := s.load(); err != nil {
 		return nil, err
@@ -174,6 +178,9 @@ func open(dir string, readOnly bool) (*Store, error) {
 			return nil, err
 		}
 		if s.toolFile, err = os.OpenFile(s.path("toolcalls.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err != nil {
+			return nil, err
+		}
+		if s.taskFile, err = os.OpenFile(s.path("tasks.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err != nil {
 			return nil, err
 		}
 	}
@@ -267,12 +274,22 @@ func (s *Store) load() error {
 	}); err != nil {
 		return err
 	}
-	return readLines(s.path("toolcalls.jsonl"), func(b []byte) error {
+	if err := readLines(s.path("toolcalls.jsonl"), func(b []byte) error {
 		var e ToolEntry
 		if err := json.Unmarshal(b, &e); err != nil {
 			return err
 		}
 		s.indexTool(e)
+		return nil
+	}); err != nil {
+		return err
+	}
+	return readLines(s.path("tasks.jsonl"), func(b []byte) error {
+		var e taskEvent
+		if err := json.Unmarshal(b, &e); err != nil {
+			return err
+		}
+		s.applyTask(e)
 		return nil
 	})
 }
@@ -372,7 +389,7 @@ func (s *Store) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var first error
-	for _, f := range []*os.File{s.msgFile, s.memFile, s.toolFile} {
+	for _, f := range []*os.File{s.msgFile, s.memFile, s.toolFile, s.taskFile} {
 		if f != nil {
 			if err := f.Close(); err != nil && first == nil {
 				first = err
@@ -826,7 +843,7 @@ func (s *Store) Backup(dir string, keep int) (string, error) {
 	if err := os.MkdirAll(dest, 0o700); err != nil {
 		return "", err
 	}
-	for _, name := range []string{"messages.jsonl", "memories.jsonl", "toolcalls.jsonl", "state.json"} {
+	for _, name := range []string{"messages.jsonl", "memories.jsonl", "toolcalls.jsonl", "tasks.jsonl", "state.json"} {
 		b, err := os.ReadFile(s.path(name))
 		if errors.Is(err, os.ErrNotExist) {
 			continue

@@ -63,6 +63,7 @@ type Deps struct {
 	TTS    Synthesizer   // nil: no voice replies
 	Embed  llm.Embedder
 	TG     Messenger
+	Tasks  TaskManager // nil: tasks are kept in the data directory
 	Now    func() time.Time
 }
 
@@ -86,6 +87,7 @@ type App struct {
 	out           *outbox   // files produced by tools, for download by API clients, see outbox.go
 	tg            Messenger
 	now           func() time.Time
+	tasks         TaskManager
 	personaPath   string
 	profilePath   string
 	personaWarned atomic.Bool
@@ -111,8 +113,12 @@ func New(cfg *config.Config, d Deps) (*App, error) {
 	if d.Now == nil {
 		d.Now = time.Now
 	}
+	if d.Tasks == nil {
+		d.Tasks = storeTasks{d.Store}
+	}
 	a := &App{
-		cfg: cfg, st: d.Store, chat: d.Chat, vision: d.Vision, emb: d.Embed, tg: d.TG, now: d.Now,
+		tasks: d.Tasks,
+		cfg:   cfg, st: d.Store, chat: d.Chat, vision: d.Vision, emb: d.Embed, tg: d.TG, now: d.Now,
 		personaPath:  filepath.Join(cfg.ConfigDir, "persona.md"),
 		profilePath:  filepath.Join(cfg.ConfigDir, "profile.md"),
 		chatLocks:    map[int64]*sync.Mutex{},
@@ -431,6 +437,9 @@ func (a *App) RespondTools(ctx context.Context, chat int64, text string, imgs []
 	r, err := a.respondTools(ctx, chat, text, imgs, opts, tr)
 	r.Usage, _ = sink.Total()
 	a.finishTrace(chat, tr, err)
+	if tr.turn != 0 && !tr.handoff && (tr.limited || err != nil) {
+		a.resumeAfterInterruption(chat)
+	}
 	return r, err
 }
 
@@ -492,6 +501,7 @@ func (a *App) respondTools(ctx context.Context, chat int64, text string, imgs []
 	msgs := prompt.Build(prompt.Input{
 		Persona: persona, Style: a.style.Text(), Core: a.st.Core(), Summary: a.st.Summary(chat), Pins: a.st.Pins(),
 		Recent: recent, RecentBudget: a.cfg.RecentTokens * 3 / 2, Memories: mems, Learning: a.st.ListLearning(8),
+		Tasks:    prompt.FormatTasks(a.tasks.List(chat, false), a.cfg.Loc),
 		Progress: prompt.FormatProgress(a.st.ToolProgress(chat, 3)),
 		Now:      a.now().In(a.cfg.Loc), UserText: composed,
 	})

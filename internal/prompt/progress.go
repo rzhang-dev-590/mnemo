@@ -70,15 +70,20 @@ func statusText(t store.TurnBrief) string {
 // StripProgress removes a copied progress block from a model reply: the block is the system's, and showing or storing
 // the model's imitation of it would let the model fake its own record.
 func StripProgress(s string) string {
+	s = stripBlock(s, TasksOpen, TasksClose)
+	return stripBlock(s, ProgressOpen, ProgressClose)
+}
+
+func stripBlock(s, open, close string) string {
 	for {
-		i := strings.Index(s, ProgressOpen)
+		i := strings.Index(s, open)
 		if i < 0 {
 			return s
 		}
-		j := strings.Index(s[i:], ProgressClose)
+		j := strings.Index(s[i:], close)
 		if j < 0 {
 			return strings.TrimSpace(s[:i])
 		}
-		s = strings.TrimSpace(s[:i] + s[i+j+len(ProgressClose):])
+		s = strings.TrimSpace(s[:i] + s[i+j+len(close):])
 	}
 }

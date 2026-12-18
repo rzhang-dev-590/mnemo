@@ -27,6 +27,7 @@ type Input struct {
 	RecentBudget int             // token budget for Recent
 	Memories     []store.Memory
 	Learning     []store.Learning
+	Tasks        string // the open tasks of this conversation, see FormatTasks
 	Progress     string // what the engine really ran in recent turns and where they stopped, see FormatProgress
 	Now          time.Time
 	UserText     string
@@ -102,6 +103,9 @@ func Build(in Input) []llm.Message {
 	}
 	if len(in.Learning) > 0 {
 		blocks = append(blocks, "[学习进度]\n"+FormatLearning(in.Learning)+"\n[/学习进度]")
+	}
+	if in.Tasks != "" {
+		blocks = append(blocks, in.Tasks)
 	}
 	if in.Progress != "" {
 		blocks = append(blocks, in.Progress)

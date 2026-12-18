@@ -20,11 +20,14 @@ const searchToolDefs = `[
  {"type":"function","function":{"name":"web_fetch","description":"Fetch one web page (http/https) and return its text as Markdown.","parameters":{"type":"object","properties":{"url":{"type":"string"}},"required":["url"]}}}
 ]`
 
-var builtinNames = map[string]bool{"web_search": true, "web_fetch": true, "send_voice": true}
+var builtinNames = map[string]bool{"web_search": true, "web_fetch": true, "send_voice": true, "task_create": true, "task_update": true, "task_list": true}
 
 func (a *App) isBuiltin(name string) bool {
 	if name == "send_voice" {
 		return a.voiceReady()
+	}
+	if taskTools[name] {
+		return a.cfg.TasksEnabled
 	}
 	return (a.cfg.SearchEnabled && builtinNames[name]) || a.plug.has(name)
 }
@@ -115,6 +118,11 @@ func (a *App) mergeTools(client json.RawMessage) (json.RawMessage, error) {
 		var b []json.RawMessage
 		_ = json.Unmarshal([]byte(searchToolDefs), &b)
 		arr = append(arr, b...)
+	}
+	if a.cfg.TasksEnabled {
+		var tt []json.RawMessage
+		_ = json.Unmarshal([]byte(taskToolDefs), &tt)
+		arr = append(arr, tt...)
 	}
 	arr = append(arr, a.plug.defs()...)
 	if len(arr) == 0 {

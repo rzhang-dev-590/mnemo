@@ -37,6 +37,7 @@ func (a *App) maintenanceLoop(ctx context.Context) {
 		case <-t.C:
 			a.heartbeat()
 			a.MaintenanceTick(ctx)
+			a.TaskTick(ctx)
 			a.MaybeReview(ctx)
 		}
 	}

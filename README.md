@@ -134,6 +134,14 @@ PLUGIN_TIMEOUT=180                         # 单次工具调用的秒数
 
 **定时触发**：开启 API（`API_ADDR` + `API_KEY`）后，`POST /v1/trigger`（`{"prompt":"…","label":"晨报"}`，Bearer 鉴权）会立刻返回 202，并在 Telegram 对话里以“定时任务”的方式跑一轮（带人设、记忆、搜索与插件工具），结果发给你。这一轮的指令不会被存成你说过的话，只保存回复。mnemo-plugin 的 `schedule_*` 工具就是用它实现“对 bot 说一句话就能设每天的晨报”的。不要把该端口暴露到公网。
 
+### 任务管理（长任务）
+
+模型有三个内置工具：`task_create`、`task_update`、`task_list`，用来登记要花不止一轮才能做完的事。任务写在数据目录的 `tasks.jsonl`（只追加），未完成的任务会出现在每一轮提示词的 `[进行中的任务]` 里，所以被打断、重启甚至隔几天也能接着做。规则由代码保证，不靠提示词：步骤没做完不能标 `done`，不存在的步骤序号会被拒绝，别的会话改不了你的任务，被拒绝的调用会如实记入工具日志。
+
+- 汇报：任务带 `report_every_minutes` 时，到点会自动起一轮让模型对照任务记录汇报进度（Telegram 会话发到 Telegram，API 会话出现在事件流上）。
+- 自动续做：`TASK_AUTORESUME=true` 时，一轮因工具次数用完或出错被打断，会自动接着做未完成的任务，最多连续 `TASK_MAX_RESUMES`（默认 2）次；模型改变任务状态后计数清零。默认关闭，因为会多花 token。
+- `TASKS_ENABLED=false` 关闭这些工具。
+
 ### 用量与费用
 每次调用的 token 用量（含 DeepSeek 的缓存命中/未命中）按“对话/后台整理/读图”累计保存。`/status` 显示次数、输入、缓存命中率、输出；设置 `PRICE_*` 后还会显示估算费用（不区分高峰/空闲时段，仅作参考）。`/balance` 查询 DeepSeek 余额。
 最近原文窗口按批裁剪（滚动摘要在 125% 时一次裁到 60%），而不是每轮丢一条，以保持提示前缀稳定、提高缓存命中；`RECENT_TOKENS` 是目标值，实际窗口在约 60%–125% 之间波动。
@@ -345,6 +353,14 @@ At startup mnemo calls `GET /v1/tools` on each server and offers those tools to 
 **Event notifications** (off by default): plugins can learn what happens in the conversation (an idle-follow-up plugin resets its timer when the user writes). Nothing is sent unless **both sides agree**: the operator allows event types in `PLUGIN_EVENTS` (empty = none, `true` = all, or a comma-separated list such as `user_message,turn_done`), and the plugin server asks for the ones it wants in its `GET /v1/tools` answer: `{"tools":[…],"events":["user_message","turn_done"]}`. A plugin that did not ask hears nothing, so existing plugins are unaffected. Each event is one `POST {base}/v1/events` (same bearer token): `{"type":"turn_done","chat":123,"channel":"telegram","at":"<RFC3339>","tz":"…","data":{…}}`; 2xx and 404 are both fine. Three types exist: `user_message` (an allowed user wrote; `data.kind` is text/voice/image/file/command; sent before the turn starts), `turn_done` (a turn finished and its reply was sent; `data.origin` is user/scheduled, `data.replied` says whether anything was actually said), and `startup` (once, after mnemo started and discovered the plugins). Message text is never sent to plugins. Events to one plugin are delivered in order, one at a time; a slow or dead plugin only delays its own events (64 are kept, older ones are dropped) and never delays a reply or another plugin.
 
 **Scheduled triggers**: with the API enabled (`API_ADDR` + `API_KEY`), `POST /v1/trigger` (`{"prompt":"…","label":"Morning brief"}`, bearer auth) returns 202 at once and runs one turn in the Telegram conversation as a "scheduled task" (persona, memory, search and plugin tools all available) and sends you the result. The instruction is not stored as something you said; only the reply is. mnemo-plugin's `schedule_*` tools use this so you can tell the bot "brief me every day at 7:30". Do not expose that port to the internet.
+
+### Tasks (long-running work)
+
+The model has three built-in tools, `task_create`, `task_update` and `task_list`, for work that takes more than one turn. Tasks are appended to `tasks.jsonl` in the data directory, and the open ones appear in every prompt as `[进行中的任务]`, so work survives an interruption, a restart or a few days of silence. The rules are enforced by code, not by the prompt: a task cannot be marked `done` while a step is open, unknown step numbers are rejected, another conversation cannot change your task, and a refused call is recorded as failed in the tool log.
+
+- Reports: a task with `report_every_minutes` starts a turn when due, in which the model reports against the recorded state (to Telegram for a Telegram conversation, on the event stream for an API conversation).
+- Auto-resume: with `TASK_AUTORESUME=true`, a turn cut off by the tool-round limit or an error continues the open task by itself, at most `TASK_MAX_RESUMES` (default 2) times in a row; the count resets when the model changes a task's status. Off by default because it spends tokens.
+- `TASKS_ENABLED=false` removes the tools.
 
 ### Usage and cost
 Token usage of every call (including DeepSeek cache hit/miss) is accumulated per kind: chat / background maintenance / vision. `/status` shows call count, input, cache hit rate and output; with `PRICE_*` set it also shows an estimated cost (it does not distinguish peak from off-peak hours, for reference only). `/balance` queries your DeepSeek balance.

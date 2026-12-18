@@ -58,7 +58,7 @@ func (a *App) lastMsgID(chat int64) int64 {
 // failurePrefixes are the openings of every failure text the tools return (plugin calls, built-ins, send_voice). Tool
 // outputs are plain text for the model, so this is how the engine tells a failed call from a finished one.
 var failurePrefixes = []string{
-	"插件调用失败", "参数不是合法", "当前渠道不能发送语音", "text 不能为空", "语音没发出去",
+	"插件调用失败", taskFailPrefix, "参数不是合法", "当前渠道不能发送语音", "text 不能为空", "语音没发出去",
 	"query 不能为空", "搜索失败", "url 必须", "抓取失败", "未能获取到可用内容", "未知工具：",
 }
 
