@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"mnemo/internal/client"
 	"mnemo/internal/telegram"
 )
 
@@ -112,7 +113,7 @@ func newFakeMnemo(t *testing.T) *fakeMnemo {
 	return f
 }
 
-func (f *fakeMnemo) emit(e Event) { b, _ := json.Marshal(e); f.events <- string(b) }
+func (f *fakeMnemo) emit(e client.Event) { b, _ := json.Marshal(e); f.events <- string(b) }
 
 // ---- a fake Telegram bot
 
@@ -207,7 +208,7 @@ func start(t *testing.T, f *fakeMnemo, bot *fakeBot, allowed ...int64) {
 	for _, id := range allowed {
 		al[id] = true
 	}
-	b := New(bot, &API{Base: f.srv.URL, Key: "k"}, Config{Allowed: al, Rich: true, OffsetFile: t.TempDir() + "/off"})
+	b := New(bot, &client.Client{Base: f.srv.URL, Key: "k"}, Config{Allowed: al, Rich: true, OffsetFile: t.TempDir() + "/off"})
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { b.Run(ctx); close(done) }()
@@ -262,15 +263,15 @@ func TestEventsBecomeTelegramMessages(t *testing.T) {
 	start(t, f, bot, 42)
 	waitFor(t, "stream open", func() bool { f.mu.Lock(); defer f.mu.Unlock(); return len(f.afters) == 1 })
 
-	f.emit(Event{Seq: 1, Kind: "user", Text: "hi"})
-	f.emit(Event{Seq: 2, Kind: "tool_call", Name: "x"})
-	f.emit(Event{Seq: 3, Kind: "delta", Text: "partial"})
-	f.emit(Event{Seq: 4, Kind: "file", Name: "reply.mp3", Mime: "audio/mpeg", FileID: "v9", Voice: true})
-	f.emit(Event{Seq: 5, Kind: "text", Text: "转写文字", Spoken: true, VoiceOnly: true})
-	f.emit(Event{Seq: 6, Kind: "file", Name: "r.txt", Mime: "text/plain", FileID: "f9"})
-	f.emit(Event{Seq: 7, Kind: "notice", Text: "📥 saved"})
-	f.emit(Event{Seq: 8, Kind: "text", Text: "最终回复"})
-	f.emit(Event{Seq: 9, Kind: "error", Text: "boom"})
+	f.emit(client.Event{Seq: 1, Kind: "user", Text: "hi"})
+	f.emit(client.Event{Seq: 2, Kind: "tool_call", Name: "x"})
+	f.emit(client.Event{Seq: 3, Kind: "delta", Text: "partial"})
+	f.emit(client.Event{Seq: 4, Kind: "file", Name: "reply.mp3", Mime: "audio/mpeg", FileID: "v9", Voice: true})
+	f.emit(client.Event{Seq: 5, Kind: "text", Text: "转写文字", Spoken: true, VoiceOnly: true})
+	f.emit(client.Event{Seq: 6, Kind: "file", Name: "r.txt", Mime: "text/plain", FileID: "f9"})
+	f.emit(client.Event{Seq: 7, Kind: "notice", Text: "📥 saved"})
+	f.emit(client.Event{Seq: 8, Kind: "text", Text: "最终回复"})
+	f.emit(client.Event{Seq: 9, Kind: "error", Text: "boom"})
 
 	waitFor(t, "all output", func() bool { return len(bot.log()) >= 5 })
 	got := bot.log()
@@ -284,18 +285,18 @@ func TestStreamResumesFromTheLastEventAndSurvivesAServerRestart(t *testing.T) {
 	f, bot := newFakeMnemo(t), newFakeBot()
 	start(t, f, bot, 42)
 	waitFor(t, "first connection", func() bool { f.mu.Lock(); defer f.mu.Unlock(); return len(f.afters) == 1 })
-	f.emit(Event{Seq: 57, Kind: "text", Text: "一"})
+	f.emit(client.Event{Seq: 57, Kind: "text", Text: "一"})
 	waitFor(t, "first text", func() bool { return len(bot.log()) == 1 })
 	f.dropNext <- true
 	waitFor(t, "reconnect", func() bool { f.mu.Lock(); defer f.mu.Unlock(); return len(f.afters) == 2 })
 	f.mu.Lock()
 	first, second := f.afters[0], f.afters[1]
 	f.mu.Unlock()
-	if first != fmt.Sprintf("42:%d", MaxAfter) || second != "42:57" {
+	if first != fmt.Sprintf("42:%d", client.MaxAfter) || second != "42:57" {
 		t.Fatalf("after values %q then %q", first, second)
 	}
 	// a restarted server numbers events from 1 again; they must not be dropped for being "older"
-	f.emit(Event{Seq: 1, Kind: "text", Text: "二"})
+	f.emit(client.Event{Seq: 1, Kind: "text", Text: "二"})
 	waitFor(t, "text after restart", func() bool { return contains(bot.log(), "rich:42:二") })
 }
 

@@ -21,6 +21,7 @@ import (
 	"strings"
 	"syscall"
 
+	"mnemo/internal/client"
 	"mnemo/internal/telegram"
 	"mnemo/internal/tgbridge"
 )
@@ -70,7 +71,7 @@ func run() int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	b := tgbridge.New(telegram.New(token, base), &tgbridge.API{Base: url, Key: key, HC: &http.Client{}},
+	b := tgbridge.New(telegram.New(token, base), &client.Client{Base: url, Key: key, HC: &http.Client{}},
 		tgbridge.Config{Allowed: allowed, Rich: rich, OffsetFile: offset})
 	slog.Info("starting", "version", version, "mnemo", url)
 	if err := b.Run(ctx); err != nil {

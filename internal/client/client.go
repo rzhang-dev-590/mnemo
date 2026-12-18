@@ -1,7 +1,8 @@
-// Package tgbridge is a Telegram frontend that lives outside the engine: it long-polls the Bot API, forwards what the
-// user sends to a mnemo server over its client API, and turns the server's event stream back into Telegram messages.
-// It knows nothing about memory, models or tools, and mnemo knows nothing about Telegram.
-package tgbridge
+// Package client is a Go client of mnemo's HTTP client API (see the README, "Client API"). It is what a frontend
+// bridge (Telegram, Discord, QQ, a CLI ...) is built on: send messages, files and commands as a user, and follow a
+// conversation's event stream. It imports nothing from the rest of mnemo, so a bridge can be copied out of this
+// repository with it.
+package client
 
 import (
 	"bufio"
@@ -11,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"mime/multipart"
 	"net/http"
 	"net/textproto"
@@ -18,18 +20,16 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"mnemo/internal/telegram"
 )
 
-// API is a client of mnemo's HTTP API (see the README, "Client API").
-type API struct {
+// Client talks to one mnemo server.
+type Client struct {
 	Base string // e.g. http://127.0.0.1:8080
 	Key  string
 	HC   *http.Client // no overall timeout: the event stream is long-lived
 }
 
-// Event is one entry of GET /v1/stream; only the fields this frontend uses.
+// Event is one entry of GET /v1/stream; only the fields a frontend needs.
 type Event struct {
 	Seq       int64  `json:"seq"`
 	Kind      string `json:"kind"`
@@ -42,14 +42,14 @@ type Event struct {
 	VoiceOnly bool   `json:"voice_only"`
 }
 
-func (a *API) client() *http.Client {
+func (a *Client) client() *http.Client {
 	if a.HC != nil {
 		return a.HC
 	}
 	return http.DefaultClient
 }
 
-func (a *API) req(ctx context.Context, method, path string, chat int64, body io.Reader, ctype string) (*http.Request, error) {
+func (a *Client) req(ctx context.Context, method, path string, chat int64, body io.Reader, ctype string) (*http.Request, error) {
 	u := strings.TrimRight(a.Base, "/") + path
 	if chat != 0 {
 		sep := "?"
@@ -71,7 +71,7 @@ func (a *API) req(ctx context.Context, method, path string, chat int64, body io.
 
 // do sends a request with a timeout and returns the body. A non-2xx answer becomes an error carrying the server's
 // message, which is written for the user ("当前没有启用读图后端…") and is shown as is.
-func (a *API) do(r *http.Request, timeout time.Duration) ([]byte, error) {
+func (a *Client) do(r *http.Request, timeout time.Duration) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
 	resp, err := a.client().Do(r.WithContext(ctx))
@@ -95,7 +95,7 @@ func (a *API) do(r *http.Request, timeout time.Duration) ([]byte, error) {
 }
 
 // Message sends text as the user; the turn runs on the server and its events arrive on the stream.
-func (a *API) Message(ctx context.Context, chat int64, text string) error {
+func (a *Client) Message(ctx context.Context, chat int64, text string) error {
 	b, _ := json.Marshal(map[string]string{"text": text})
 	r, err := a.req(ctx, http.MethodPost, "/v1/messages", chat, bytes.NewReader(b), "application/json")
 	if err != nil {
@@ -106,7 +106,7 @@ func (a *API) Message(ctx context.Context, chat int64, text string) error {
 }
 
 // Command runs a chat command (/status, /memory ...) and returns its output.
-func (a *API) Command(ctx context.Context, chat int64, text string) (string, error) {
+func (a *Client) Command(ctx context.Context, chat int64, text string) (string, error) {
 	b, _ := json.Marshal(map[string]string{"text": text})
 	r, err := a.req(ctx, http.MethodPost, "/v1/command", chat, bytes.NewReader(b), "application/json")
 	if err != nil {
@@ -127,7 +127,7 @@ func (a *API) Command(ctx context.Context, chat int64, text string) (string, err
 
 // Upload sends a file (an image, a document or a recording) with an optional caption. For a recording, heard is what
 // the server transcribed.
-func (a *API) Upload(ctx context.Context, chat int64, name, mime string, data []byte, caption string) (heard string, err error) {
+func (a *Client) Upload(ctx context.Context, chat int64, name, mime string, data []byte, caption string) (heard string, err error) {
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
 	h := textproto.MIMEHeader{}
@@ -156,8 +156,14 @@ func (a *API) Upload(ctx context.Context, chat int64, name, mime string, data []
 	return v.Heard, nil
 }
 
-// Commands lists the chat commands for the Telegram menu.
-func (a *API) Commands(ctx context.Context) ([]telegram.BotCommand, error) {
+// Command is one entry of GET /v1/commands: a chat command and what it does.
+type Command struct {
+	Command     string `json:"command"`
+	Description string `json:"description"`
+}
+
+// Commands lists the server's chat commands (for a platform's command menu or help text).
+func (a *Client) Commands(ctx context.Context) ([]Command, error) {
 	r, err := a.req(ctx, http.MethodGet, "/v1/commands", 0, nil, "")
 	if err != nil {
 		return nil, err
@@ -167,7 +173,7 @@ func (a *API) Commands(ctx context.Context) ([]telegram.BotCommand, error) {
 		return nil, err
 	}
 	var v struct {
-		Data []telegram.BotCommand `json:"data"`
+		Data []Command `json:"data"`
 	}
 	if err := json.Unmarshal(out, &v); err != nil {
 		return nil, err
@@ -176,7 +182,7 @@ func (a *API) Commands(ctx context.Context) ([]telegram.BotCommand, error) {
 }
 
 // File downloads a file a tool or the speech synthesizer produced.
-func (a *API) File(ctx context.Context, id string) ([]byte, error) {
+func (a *Client) File(ctx context.Context, id string) ([]byte, error) {
 	r, err := a.req(ctx, http.MethodGet, "/v1/files/"+url.PathEscape(id), 0, nil, "")
 	if err != nil {
 		return nil, err
@@ -189,7 +195,7 @@ func (a *API) File(ctx context.Context, id string) ([]byte, error) {
 // to pass as after next time.
 const MaxAfter = 9007199254740991
 
-func (a *API) Stream(ctx context.Context, chat int64, after int64, fn func(Event)) (last int64, err error) {
+func (a *Client) Stream(ctx context.Context, chat int64, after int64, fn func(Event)) (last int64, err error) {
 	last = after
 	r, err := a.req(ctx, http.MethodGet, "/v1/stream?after="+strconv.FormatInt(after, 10), chat, nil, "")
 	if err != nil {
@@ -222,4 +228,29 @@ func (a *API) Stream(ctx context.Context, chat int64, after int64, fn func(Event
 		return last, err
 	}
 	return last, ctx.Err()
+}
+
+// Follow keeps one conversation's event stream open until ctx ends, resuming after a drop from the last event seen
+// and backing off between attempts. It starts at the present: events from before the first connection are not
+// delivered. fn runs on the stream's goroutine and should be quick.
+func (a *Client) Follow(ctx context.Context, chat int64, fn func(Event)) {
+	after, wait := int64(MaxAfter), time.Second
+	for ctx.Err() == nil {
+		start := time.Now()
+		last, err := a.Stream(ctx, chat, after, fn)
+		after = last
+		if ctx.Err() != nil {
+			return
+		}
+		if time.Since(start) > 30*time.Second {
+			wait = time.Second // it was healthy for a while
+		}
+		slog.Warn("event stream ended, reconnecting", "chat", chat, "err", err, "in", wait)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		wait = min(wait*2, 30*time.Second)
+	}
 }

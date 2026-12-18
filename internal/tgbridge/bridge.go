@@ -1,3 +1,6 @@
+// Package tgbridge is a Telegram frontend that lives outside the engine: it long-polls the Bot API, forwards what the
+// user sends to a mnemo server through internal/client, and turns the server's event stream back into Telegram
+// messages. It knows nothing about memory, models or tools, and mnemo knows nothing about Telegram.
 package tgbridge
 
 import (
@@ -10,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"mnemo/internal/client"
 	"mnemo/internal/telegram"
 )
 
@@ -33,7 +37,7 @@ type Config struct {
 
 type Bridge struct {
 	bot Bot
-	api *API
+	api *client.Client
 	cfg Config
 
 	mu     sync.Mutex
@@ -41,7 +45,7 @@ type Bridge struct {
 	wg     sync.WaitGroup
 }
 
-func New(bot Bot, api *API, cfg Config) *Bridge {
+func New(bot Bot, api *client.Client, cfg Config) *Bridge {
 	return &Bridge{bot: bot, api: api, cfg: cfg, typing: map[int64]context.CancelFunc{}}
 }
 
@@ -227,8 +231,12 @@ func (b *Bridge) say(ctx context.Context, chat int64, text string) {
 // registerCommands publishes the server's command list as the Telegram menu, retrying while mnemo is not up yet.
 func (b *Bridge) registerCommands(ctx context.Context) {
 	for ctx.Err() == nil {
-		cmds, err := b.api.Commands(ctx)
+		list, err := b.api.Commands(ctx)
 		if err == nil {
+			cmds := make([]telegram.BotCommand, len(list))
+			for i, c := range list {
+				cmds[i] = telegram.BotCommand{Command: c.Command, Description: c.Description}
+			}
 			for id := range b.cfg.Allowed {
 				if err := b.bot.SetCommands(ctx, id, cmds); err != nil {
 					slog.Warn("cannot publish the command menu", "chat", id, "err", err)
@@ -243,27 +251,13 @@ func (b *Bridge) registerCommands(ctx context.Context) {
 
 // ---------------------------------------------------------------- mnemo -> Telegram
 
-// follow keeps one conversation's event stream open, resuming after a drop from the last event seen.
+// follow delivers one conversation's events to Telegram for as long as ctx lives.
 func (b *Bridge) follow(ctx context.Context, chat int64) {
-	after, wait := int64(MaxAfter), time.Second
-	for ctx.Err() == nil {
-		start := time.Now()
-		last, err := b.api.Stream(ctx, chat, after, func(e Event) { b.deliver(ctx, chat, e) })
-		after = last
-		if ctx.Err() != nil {
-			return
-		}
-		if time.Since(start) > 30*time.Second {
-			wait = time.Second // it was healthy for a while
-		}
-		slog.Warn("event stream ended, reconnecting", "chat", chat, "err", err, "in", wait)
-		sleep(ctx, wait)
-		wait = min(wait*2, 30*time.Second)
-	}
+	b.api.Follow(ctx, chat, func(e client.Event) { b.deliver(ctx, chat, e) })
 }
 
 // deliver turns one event into Telegram output.
-func (b *Bridge) deliver(ctx context.Context, chat int64, e Event) {
+func (b *Bridge) deliver(ctx context.Context, chat int64, e client.Event) {
 	switch e.Kind {
 	case "user":
 		b.startTyping(ctx, chat)
