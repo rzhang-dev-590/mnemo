@@ -112,6 +112,10 @@ server:
 - `/v1/chat/completions` 返回真实的 `usage`（含缓存命中/未命中与推理 token）。
 - 工具调用的完整记录（参数、结果、每轮如何结束）写在数据目录的 `toolcalls.jsonl`，提示词里只留简短的“执行记录”。
 
+#### 内置网页
+
+开启 API 后直接用浏览器打开 `http://<API_ADDR>/`，输入 `API_KEY` 即可聊天：历史、实时流式回复、工具调用过程、文件上传与下载、`/` 命令、多会话切换（右上角“会话”框）。页面是纯 HTML/JS（无构建、无外部请求），内嵌在二进制里，只用上面的客户端 API。API 端口不要暴露到公网；要对外访问请放在带 TLS 的反向代理后面。
+
 ### 插件：文档、表格、图像等外部工具（可选）
 
 mnemo 本身只做对话与记忆。要让模型生成 Word / PowerPoint / Excel / PDF / LaTeX、画图，或接你自己的工具，部署一个或多个**插件服务**（独立 HTTP 服务，语言不限），然后：
@@ -319,6 +323,10 @@ Any frontend (a web page, a script, a separate Telegram client) can send a messa
 - `POST /v1/trigger`: a Telegram user ID in `chat` sends the result to Telegram; a string key (or the header / query parameter) runs it in that API conversation, with the result and files on the stream and download endpoints above.
 - `/v1/chat/completions` returns real `usage` (including cache hit/miss and reasoning tokens).
 - Every tool call in full (arguments, results, how each turn ended) is appended to `toolcalls.jsonl` in the data directory; the prompt only carries a short progress record.
+
+#### Built-in web page
+
+With the API enabled, open `http://<API_ADDR>/` in a browser and enter the `API_KEY`: history, live streaming replies, the tool-call trail, file upload and download, `/` commands and conversation switching (the "会话" box). It is plain HTML/JS (no build step, no external requests), embedded in the binary, and uses only the client API above. Do not expose the API port to the internet; put it behind a TLS reverse proxy if you need remote access.
 
 ### Plugins: documents, spreadsheets, images, your own tools (optional)
 

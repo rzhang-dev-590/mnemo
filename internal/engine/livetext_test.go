@@ -117,3 +117,27 @@ func TestTurnsWithoutStreamKeepTheOnePieceReply(t *testing.T) {
 		t.Fatalf("%q err=%v deltas=%d: Telegram and the completions API keep the one-piece reply", r.Text, err, deltas)
 	}
 }
+
+func TestAPITurnWithoutToolsStreamsToo(t *testing.T) {
+	var round atomic.Int32
+	b := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		round.Add(1)
+		w.Header().Set("Content-Type", "text/event-stream")
+		for _, p := range []string{"早", "安"} {
+			w.Write([]byte(`data: {"choices":[{"delta":{"content":"` + p + `"}}]}` + "\n\n"))
+			w.(http.Flusher).Flush()
+		}
+		w.Write([]byte("data: [DONE]\n\n"))
+	}))
+	defer b.Close()
+	chat := llm.New(config.Endpoint{BaseURL: b.URL, Model: "m", Timeout: 5 * time.Second})
+	app, _, _ := newToolApp(t, chat, nil, nil) // no search, no plugins: the model is offered no tools
+	var kinds []TurnEventKind
+	r, err := app.RespondTools(context.Background(), 42, "你好", nil, TurnOpts{Stream: true, OnEvent: func(e TurnEvent) { kinds = append(kinds, e.Kind) }})
+	if err != nil || r.Text != "早安" {
+		t.Fatalf("%q %v", r.Text, err)
+	}
+	if len(kinds) < 4 || kinds[1] != EvDelta || kinds[2] != EvDelta || kinds[len(kinds)-1] != EvText {
+		t.Fatalf("a turn without tools must still stream: %v", kinds)
+	}
+}

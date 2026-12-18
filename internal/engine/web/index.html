@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mnemo</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/ui/app.css">
+</head>
+<body>
+<div id="login" hidden>
+  <form id="loginForm">
+    <h1>mnemo</h1>
+    <p>输入 API_KEY 连接到这个服务。密钥只保存在这个浏览器里。</p>
+    <input id="keyInput" type="password" autocomplete="current-password" placeholder="API_KEY" required>
+    <button type="submit">连接</button>
+    <p id="loginError" class="err"></p>
+  </form>
+</div>
+<div id="app" hidden>
+  <header>
+    <strong>mnemo</strong>
+    <span id="status" class="dot off" title="事件流"></span>
+    <span class="grow"></span>
+    <label>会话 <input id="chatInput" placeholder="默认" size="10" autocomplete="off"></label>
+    <button id="logout" type="button" title="清除保存的密钥">退出</button>
+  </header>
+  <main id="log" aria-live="polite"></main>
+  <footer>
+    <input id="fileInput" type="file" hidden>
+    <button id="attach" type="button" title="上传文件">＋</button>
+    <textarea id="box" rows="1" placeholder="发消息，或输入 /help 查看命令（Enter 发送，Shift+Enter 换行）"></textarea>
+    <button id="send" type="button">发送</button>
+  </footer>
+</div>
+<script src="/ui/app.js"></script>
+</body>
+</html>

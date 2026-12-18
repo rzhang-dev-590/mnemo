@@ -555,9 +555,9 @@ func (a *App) respondTools(ctx context.Context, chat int64, text string, imgs []
 			}
 		}
 		switch {
-		case streaming && len(tools) > 0 && !limited:
+		case streaming && !limited: // tools are offered when there are any
 			res, err = sc.CompleteStream(ctx, msgs, tools, a.cfg.Temperature, onText)
-		case streaming && limited:
+		case streaming: // at the cap no tools are offered
 			res, err = sc.CompleteStream(ctx, msgs, nil, a.cfg.Temperature, onText)
 			res.ToolCalls = nil
 		case len(tools) > 0 && !limited: // at the cap no tools are offered, so the model can only answer
