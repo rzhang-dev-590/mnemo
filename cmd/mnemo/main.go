@@ -14,8 +14,8 @@ import (
 	_ "time/tzdata" // embed the zone database so TZ works in scratch/distroless images
 
 	"mnemo/internal/assets"
-	"mnemo/internal/bot"
 	"mnemo/internal/config"
+	"mnemo/internal/engine"
 	"mnemo/internal/llm"
 	"mnemo/internal/memory"
 	"mnemo/internal/speech"
@@ -100,7 +100,7 @@ func run() int {
 	defer st.Close()
 
 	chat := llm.New(cfg.LLM)
-	deps := bot.Deps{
+	deps := engine.Deps{
 		Store:  st,
 		Chat:   chat,
 		Maint:  llm.New(cfg.Maint),
@@ -119,7 +119,7 @@ func run() int {
 	if cfg.TTS != nil {
 		deps.TTS = speech.New(*cfg.TTS)
 	}
-	app, err := bot.New(cfg, deps)
+	app, err := engine.New(cfg, deps)
 	if err != nil {
 		return fail("%v", err)
 	}
