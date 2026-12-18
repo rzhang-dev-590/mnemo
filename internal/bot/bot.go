@@ -351,6 +351,9 @@ type TurnOpts struct {
 	// Instruction makes this a scheduled turn: nobody just spoke. The text is shown to the model as the latest
 	// message but is never stored as something the user said; only the reply joins the conversation.
 	Instruction string
+
+	// OnEvent, if set, is called for every tool call, tool result, produced file and the final text of the turn.
+	OnEvent func(TurnEvent)
 }
 
 // Reply is a final text answer, or (ToolCalls set) a request for the client to run tools and call again.
@@ -539,7 +542,14 @@ func (a *App) RespondTools(ctx context.Context, chat int64, text string, imgs []
 		}
 		msgs = append(msgs, llm.Message{Role: "assistant", Content: res.Text, ToolCalls: res.ToolCalls, ReasoningContent: res.Reasoning})
 		for _, c := range calls {
-			msgs = append(msgs, llm.Message{Role: "tool", ToolCallID: c.ID, Content: a.runTool(ctx, c, ts)})
+			opts.emitTurn(TurnEvent{Kind: EvToolCall, CallID: c.ID, Name: c.Function.Name, Args: c.Function.Arguments})
+			nfiles, began := len(ts.files), a.now()
+			out := a.runTool(ctx, c, ts)
+			opts.emitTurn(TurnEvent{Kind: EvToolResult, CallID: c.ID, Name: c.Function.Name, Text: truncate(out, resultPreviewRunes), Elapsed: a.now().Sub(began)})
+			for _, f := range ts.files[nfiles:] {
+				opts.emitTurn(TurnEvent{Kind: EvFile, CallID: c.ID, Name: f.Name, Mime: f.Mime, Size: len(f.Data)})
+			}
+			msgs = append(msgs, llm.Message{Role: "tool", ToolCallID: c.ID, Content: out})
 		}
 		rounds++
 	}
@@ -578,6 +588,7 @@ func (a *App) RespondTools(ctx context.Context, chat int64, text string, imgs []
 			}
 		})
 	}
+	opts.emitTurn(TurnEvent{Kind: EvText, Text: reply})
 	return Reply{Text: reply, Files: ts.files, VoiceSent: len(ts.spoken) > 0, VoiceLean: lean, VoiceName: vname}, nil
 }
 

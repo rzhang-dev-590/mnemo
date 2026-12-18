@@ -247,3 +247,48 @@ func TestGraceNoticeThenTheCapForcesAProgressReport(t *testing.T) {
 		t.Fatal("the final call must offer no tools and ask for a progress report")
 	}
 }
+
+// The engine reports what actually happened during a turn, in order, without those steps entering the history.
+func TestTurnEventsFollowTheToolLoop(t *testing.T) {
+	search := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"results":[{"title":"Example","url":"https://example.com/x","summary":"摘要内容","site_name":"Example","date":"2026-10-01"}]}`))
+	}))
+	defer search.Close()
+	call := `[{"id":"s1","type":"function","function":{"name":"web_search","arguments":"{\"query\":\"Example\"}"}}]`
+	chat := &testutil.ToolChat{Script: []llm.Result{{ToolCalls: json.RawMessage(call)}, {Text: "查到了。"}}}
+	app, _, st := newToolApp(t, chat, nil, func(c *config.Config) {
+		c.SearchEnabled, c.SearchBase, c.SearchKey, c.MaxToolRounds = true, search.URL, "sk", 4
+	})
+	var evs []TurnEvent
+	r, err := app.RespondTools(context.Background(), 42, "查一下 Example", nil, TurnOpts{OnEvent: func(e TurnEvent) { evs = append(evs, e) }})
+	if err != nil || r.Text != "查到了。" {
+		t.Fatalf("%q %v", r.Text, err)
+	}
+	var kinds []TurnEventKind
+	for _, e := range evs {
+		kinds = append(kinds, e.Kind)
+	}
+	if len(kinds) != 3 || kinds[0] != EvToolCall || kinds[1] != EvToolResult || kinds[2] != EvText {
+		t.Fatalf("events: %v", kinds)
+	}
+	if evs[0].Name != "web_search" || evs[0].CallID != "s1" || !strings.Contains(evs[0].Args, "Example") {
+		t.Fatalf("tool_call: %+v", evs[0])
+	}
+	if !strings.Contains(evs[1].Text, "摘要内容") || evs[1].Name != "web_search" {
+		t.Fatalf("tool_result: %+v", evs[1])
+	}
+	if evs[2].Text != "查到了。" {
+		t.Fatalf("text: %+v", evs[2])
+	}
+	app.Wait()
+	if len(st.Unsummarized(42)) != 2 {
+		t.Fatal("events must not enter the history")
+	}
+}
+
+func TestTurnWithoutSubscriberStillWorks(t *testing.T) {
+	app, _, _ := newToolApp(t, &testutil.Chat{Replies: []string{"好"}}, nil, nil)
+	if r, err := app.RespondTools(context.Background(), 42, "你好", nil, TurnOpts{}); err != nil || r.Text != "好" {
+		t.Fatalf("%q %v", r.Text, err)
+	}
+}
