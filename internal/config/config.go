@@ -257,7 +257,7 @@ func Load(getenv func(string) string) (*Config, error) {
 	c.StyleMaxChars = e.integer("STYLE_MAX_CHARS", 800)
 	c.APIAddr = e.str("API_ADDR", "")
 	c.APIKey = e.str("API_KEY", "")
-	c.APIModel = e.str("API_MODEL_NAME", "companion")
+	c.APIModel = e.str("API_MODEL_NAME", "mnemo")
 	c.SearchEnabled = e.boolean("SEARCH_ENABLED", false)
 	c.SearchBase = strings.TrimSuffix(strings.TrimRight(e.str("SEARCH_BASE_URL", c.LLM.BaseURL), "/"), "/v1")
 	c.SearchKey = e.str("SEARCH_API_KEY", c.LLM.APIKey)

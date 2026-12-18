@@ -10,14 +10,14 @@ COPY go.mod ./
 COPY . .
 ARG VERSION=dev
 # No third-party modules: nothing is downloaded during the build.
-RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/companion ./cmd/companion \
+RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/mnemo ./cmd/mnemo \
  && mkdir -p /out/data
 
 FROM ${BASE_IMAGE}
-COPY --from=build /out/companion /companion
+COPY --from=build /out/mnemo /mnemo
 COPY --from=build --chown=65532:65532 /out/data /data
 ENV DATA_DIR=/data
 VOLUME ["/data"]
 USER 65532:65532
-HEALTHCHECK --interval=60s --timeout=5s --start-period=30s --retries=3 CMD ["/companion", "healthcheck"]
-ENTRYPOINT ["/companion"]
+HEALTHCHECK --interval=60s --timeout=5s --start-period=30s --retries=3 CMD ["/mnemo", "healthcheck"]
+ENTRYPOINT ["/mnemo"]

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"companion/internal/config"
+	"mnemo/internal/config"
 )
 
 func TestCompleteRetriesAndStripsThink(t *testing.T) {

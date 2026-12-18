@@ -1,4 +1,4 @@
-// Command companion runs the Telegram companion bot and a few maintenance subcommands.
+// Command mnemo runs the mnemo backend and a few maintenance subcommands.
 package main
 
 import (
@@ -13,19 +13,19 @@ import (
 	"time"
 	_ "time/tzdata" // embed the zone database so TZ works in scratch/distroless images
 
-	"companion/internal/assets"
-	"companion/internal/bot"
-	"companion/internal/config"
-	"companion/internal/llm"
-	"companion/internal/memory"
-	"companion/internal/speech"
-	"companion/internal/store"
-	"companion/internal/telegram"
+	"mnemo/internal/assets"
+	"mnemo/internal/bot"
+	"mnemo/internal/config"
+	"mnemo/internal/llm"
+	"mnemo/internal/memory"
+	"mnemo/internal/speech"
+	"mnemo/internal/store"
+	"mnemo/internal/telegram"
 )
 
 var version = "dev"
 
-const usage = `usage: companion [command]
+const usage = `usage: mnemo [command]
 
   run           run the bot (default)
   healthcheck   exit 0 if the bot polled Telegram recently (for container health checks)
@@ -69,7 +69,7 @@ func defaults(args []string) int {
 			return 0
 		}
 	}
-	return fail("usage: companion defaults <persona|profile>")
+	return fail("usage: mnemo defaults <persona|profile>")
 }
 
 func fail(format string, a ...any) int {
@@ -172,7 +172,7 @@ func export(args []string) int {
 
 func importSnapshot(args []string) int {
 	if len(args) != 1 {
-		return fail("usage: companion import <file>")
+		return fail("usage: mnemo import <file>")
 	}
 	b, err := os.ReadFile(args[0])
 	if err != nil {

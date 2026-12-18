@@ -17,8 +17,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"companion/internal/config"
-	"companion/internal/textutil"
+	"mnemo/internal/config"
+	"mnemo/internal/textutil"
 )
 
 // RetryDelay is the base back-off between retries (tests shorten it).

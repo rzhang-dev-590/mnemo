@@ -15,7 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"companion/internal/textutil"
+	"mnemo/internal/textutil"
 )
 
 type Update struct {

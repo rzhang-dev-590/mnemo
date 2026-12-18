@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"companion/internal/llm"
-	"companion/internal/store"
+	"mnemo/internal/llm"
+	"mnemo/internal/store"
 )
 
 func text(m llm.Message) string { s, _ := m.Content.(string); return s }

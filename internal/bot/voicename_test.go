@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"companion/internal/config"
-	"companion/internal/testutil"
+	"mnemo/internal/config"
+	"mnemo/internal/testutil"
 )
 
 func TestAutomaticVoiceReplyUsesTheVoiceSheChose(t *testing.T) {

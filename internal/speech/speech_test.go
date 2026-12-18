@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"companion/internal/config"
+	"mnemo/internal/config"
 )
 
 func TestTranscribe(t *testing.T) {

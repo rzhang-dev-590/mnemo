@@ -6,8 +6,8 @@ import (
 	"strings"
 	"sync"
 
-	"companion/internal/llm"
-	"companion/internal/store"
+	"mnemo/internal/llm"
+	"mnemo/internal/store"
 )
 
 // usageTotals are cumulative token counts for one kind of call ("chat", "maint", "vision").

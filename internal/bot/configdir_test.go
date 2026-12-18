@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"companion/internal/assets"
-	"companion/internal/config"
-	"companion/internal/store"
-	"companion/internal/testutil"
+	"mnemo/internal/assets"
+	"mnemo/internal/config"
+	"mnemo/internal/store"
+	"mnemo/internal/testutil"
 )
 
 // cfgApp builds an App whose persona.md / profile.md live in a CONFIG_DIR separate from DATA_DIR.

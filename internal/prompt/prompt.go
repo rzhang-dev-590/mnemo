@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"companion/internal/llm"
-	"companion/internal/store"
-	"companion/internal/textutil"
+	"mnemo/internal/llm"
+	"mnemo/internal/store"
+	"mnemo/internal/textutil"
 )
 
 const DefaultPersona = "你是用户的 AI 伴侣和学习助手。语气温柔、耐心、自然。"

@@ -10,8 +10,8 @@ import (
 	"sync"
 	"testing"
 
-	"companion/internal/telegram"
-	"companion/internal/testutil"
+	"mnemo/internal/telegram"
+	"mnemo/internal/testutil"
 )
 
 // filePlugin is a plugin server that takes files: code/body is what POST /v1/files answers.

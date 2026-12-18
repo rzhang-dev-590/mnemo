@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"companion/internal/config"
+	"mnemo/internal/config"
 )
 
 type Client struct {

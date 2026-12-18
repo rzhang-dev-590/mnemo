@@ -2,8 +2,8 @@ package bot
 
 import (
 	"bufio"
-	"companion/internal/testutil"
 	"encoding/json"
+	"mnemo/internal/testutil"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -14,7 +14,7 @@ func apiApp(t *testing.T) (*httptest.Server, *App, *testutil.Chat) {
 	t.Helper()
 	app, _, chat, _ := newApp(t, "42")
 	app.cfg.APIKey = "secret"
-	app.cfg.APIModel = "companion"
+	app.cfg.APIModel = "mnemo"
 	srv := httptest.NewServer(app.Handler())
 	t.Cleanup(srv.Close)
 	return srv, app, chat
@@ -45,14 +45,14 @@ func TestAPIAuthAndModels(t *testing.T) {
 	resp, _ := http.DefaultClient.Do(req)
 	var m struct{ Data []struct{ ID string } }
 	json.NewDecoder(resp.Body).Decode(&m)
-	if len(m.Data) != 2 || m.Data[0].ID != "companion" || m.Data[1].ID != "companion-raw" {
+	if len(m.Data) != 2 || m.Data[0].ID != "mnemo" || m.Data[1].ID != "mnemo-raw" {
 		t.Fatalf("%+v", m)
 	}
 }
 
 func TestAPIMemoryChatUsesOnlyLastUserMessageAndSharesHistory(t *testing.T) {
 	srv, app, chat := apiApp(t)
-	body := `{"model":"companion","messages":[{"role":"system","content":"FRONTEND-SYSTEM"},{"role":"user","content":"旧历史"},{"role":"assistant","content":"旧回复"},{"role":"user","content":"我周五要交作业"}]}`
+	body := `{"model":"mnemo","messages":[{"role":"system","content":"FRONTEND-SYSTEM"},{"role":"user","content":"旧历史"},{"role":"assistant","content":"旧回复"},{"role":"user","content":"我周五要交作业"}]}`
 	resp := post(t, srv, "secret", body)
 	var out struct {
 		Choices []struct{ Message struct{ Content string } }
@@ -75,8 +75,8 @@ func TestAPIMemoryChatUsesOnlyLastUserMessageAndSharesHistory(t *testing.T) {
 	if len(app.st.Unsummarized(42)) != 2 {
 		t.Fatalf("API turn not stored in the shared default chat")
 	}
-	// a different X-Companion-Chat is isolated
-	post(t, srv, "secret", `{"messages":[{"role":"user","content":"别的会话"}]}`, "X-Companion-Chat", "alice")
+	// a different X-Mnemo-Chat is isolated
+	post(t, srv, "secret", `{"messages":[{"role":"user","content":"别的会话"}]}`, "X-Mnemo-Chat", "alice")
 	app.Wait()
 	if len(app.st.Unsummarized(42)) != 2 {
 		t.Fatal("separate chat leaked into default")
@@ -124,7 +124,7 @@ func TestAPIStreamingFormat(t *testing.T) {
 
 func TestAPIRawModelBypassesMemory(t *testing.T) {
 	srv, app, chat := apiApp(t)
-	resp := post(t, srv, "secret", `{"model":"companion-raw","messages":[{"role":"system","content":"生成标题"},{"role":"user","content":"x"}]}`)
+	resp := post(t, srv, "secret", `{"model":"mnemo-raw","messages":[{"role":"system","content":"生成标题"},{"role":"user","content":"x"}]}`)
 	if resp.StatusCode != 200 || len(chat.Calls) != 1 || len(chat.Calls[0]) != 2 {
 		t.Fatalf("raw must forward the client's messages untouched: %d %v", resp.StatusCode, chat.Calls)
 	}

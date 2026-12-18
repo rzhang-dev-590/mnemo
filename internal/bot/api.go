@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"companion/internal/llm"
+	"mnemo/internal/llm"
 )
 
 const rawSuffix = "-raw"
@@ -69,7 +69,7 @@ func (a *App) auth(next http.HandlerFunc) http.HandlerFunc {
 func apiError(w http.ResponseWriter, code int, msg string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
-	json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"message": msg, "type": "companion_error"}})
+	json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"message": msg, "type": "mnemo_error"}})
 }
 
 func writeJSON(w http.ResponseWriter, v any) {
@@ -79,7 +79,7 @@ func writeJSON(w http.ResponseWriter, v any) {
 
 func (a *App) apiModels(w http.ResponseWriter, r *http.Request) {
 	m := func(id string) map[string]any {
-		return map[string]any{"id": id, "object": "model", "created": 0, "owned_by": "companion"}
+		return map[string]any{"id": id, "object": "model", "created": 0, "owned_by": "mnemo"}
 	}
 	writeJSON(w, map[string]any{"object": "list", "data": []any{m(a.cfg.APIModel), m(a.cfg.APIModel + rawSuffix)}})
 }
@@ -114,9 +114,12 @@ func (a *App) defaultChat() int64 {
 	return ids[0]
 }
 
-// chatFor maps a request to a conversation: header X-Companion-Chat or the "user" field; empty = shared default.
+// chatFor maps a request to a conversation: header X-Mnemo-Chat or the "user" field; empty = shared default.
 func (a *App) chatFor(r *http.Request, user string) int64 {
-	key := strings.TrimSpace(r.Header.Get("X-Companion-Chat"))
+	key := strings.TrimSpace(r.Header.Get("X-Mnemo-Chat"))
+	if key == "" {
+		key = strings.TrimSpace(r.Header.Get("X-Companion-Chat")) // the header's name before the rename
+	}
 	if key == "" {
 		key = strings.TrimSpace(user)
 	}

@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"companion/internal/config"
+	"mnemo/internal/config"
 )
 
 type richTG struct {

@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"companion/internal/config"
-	"companion/internal/store"
-	"companion/internal/testutil"
+	"mnemo/internal/config"
+	"mnemo/internal/store"
+	"mnemo/internal/testutil"
 )
 
 func setup(t *testing.T, emb *testutil.Embed, chat *testutil.Chat) (*Manager, *store.Store) {

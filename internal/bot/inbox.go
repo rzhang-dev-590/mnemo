@@ -11,7 +11,7 @@ import (
 	"sort"
 	"strings"
 
-	"companion/internal/telegram"
+	"mnemo/internal/telegram"
 )
 
 // Files the user sends (anything that is not an image) are handed to the plugin servers. The first server that accepts

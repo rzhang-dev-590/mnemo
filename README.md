@@ -1,4 +1,4 @@
-# companion-go
+# mnemo
 
 [中文](#%E4%B8%AD%E6%96%87) | [English](#english)
 
@@ -30,17 +30,17 @@ docker compose logs -f mnemo
 ### 不用 Docker 直接运行
 程序是单个静态二进制，不依赖 Docker：
 ```bash
-make build                                   # 需要 Go ≥ 1.22，产物 bin/companion
+make build                                   # 需要 Go ≥ 1.22，产物 bin/mnemo
 cp .env.example .env                         # 填 TELEGRAM_TOKEN、LLM_*、EMBED_* 等
 set -a; source .env; set +a                  # 程序不会自己读 .env，要先导入环境变量
 export DATA_DIR=$PWD/data CONFIG_DIR=$PWD/config
 mkdir -p "$DATA_DIR" "$CONFIG_DIR"
-./bin/companion defaults persona > config/persona.md   # 可选：取出人设示例，随时编辑
-./bin/companion run
+./bin/mnemo defaults persona > config/persona.md   # 可选：取出人设示例，随时编辑
+./bin/mnemo run
 ```
 - `DATA_DIR` 默认是 `/data`（容器内路径），裸机运行必须改到可写目录；同一个数据目录同一时间只能有一个进程，别和 Docker 版同时跑。
 - 用 shell `source` 加载 `.env` 时，含引号的 JSON 值要加单引号：`LLM_EXTRA_BODY='{"thinking":{"type":"disabled"}}'`。Docker Compose 不会去掉引号，两种方式共用一个 `.env` 会冲突，建议分开两个文件。
-- `Ctrl+C` 会正常退出。后台常驻可以用 `nohup ./bin/companion run > mnemo.log 2>&1 &`，或写成 systemd 服务：
+- `Ctrl+C` 会正常退出。后台常驻可以用 `nohup ./bin/mnemo run > mnemo.log 2>&1 &`，或写成 systemd 服务：
 ```ini
 [Unit]
 Description=mnemo
@@ -50,7 +50,7 @@ After=network-online.target
 WorkingDirectory=/opt/mnemo
 EnvironmentFile=/opt/mnemo/.env
 Environment=DATA_DIR=/opt/mnemo/data CONFIG_DIR=/opt/mnemo/config
-ExecStart=/opt/mnemo/companion run
+ExecStart=/opt/mnemo/mnemo run
 Restart=on-failure
 
 [Install]
@@ -63,20 +63,20 @@ WantedBy=multi-user.target
 
 | 接口 | 说明 |
 |---|---|
-| `POST /v1/chat/completions` | 模型 `companion`：带记忆/人设；**只取最后一条 user 消息**，前端发来的历史和 system 一律忽略（历史、记忆由服务端管理）。支持 `stream`。 |
-| 同上，模型 `companion-raw` | 纯透传到对话后端，不带记忆、不存储。把前端的“标题/标签生成”等辅助任务指向它，避免污染记忆。 |
+| `POST /v1/chat/completions` | 模型 `mnemo`：带记忆/人设；**只取最后一条 user 消息**，前端发来的历史和 system 一律忽略（历史、记忆由服务端管理）。支持 `stream`。 |
+| 同上，模型 `mnemo-raw` | 纯透传到对话后端，不带记忆、不存储。把前端的“标题/标签生成”等辅助任务指向它，避免污染记忆。 |
 | `GET /v1/models` | 列出以上两个模型 |
 | `GET /v1/memory?q=` · `DELETE /v1/memory/{id}` | 查看/检索、删除记忆（前端可做记忆面板） |
 | `GET /healthz` | 无需鉴权 |
 
-- 前端里填：Base URL `http://<host>:8088/v1`，Key = `API_KEY`，模型 `companion`。
-- 默认会话与 Telegram 白名单里最小的用户 ID 共用，因此**网页端和 Telegram 共享同一份记忆与历史**；用请求头 `X-Companion-Chat: <名字>`（或 `user` 字段）可开独立会话。
+- 前端里填：Base URL `http://<host>:8088/v1`，Key = `API_KEY`，模型 `mnemo`。
+- 默认会话与 Telegram 白名单里最小的用户 ID 共用，因此**网页端和 Telegram 共享同一份记忆与历史**；用请求头 `X-Mnemo-Chat: <名字>`（或 `user` 字段）可开独立会话。
 - 图片：支持 `image_url` 的 base64 `data:` URL；**不会代为抓取远程 URL**。
 - 流式是“生成完整回复后分块回放”（保证记忆写入一致），首字延迟等于整条回复的生成时间。
 - 默认只绑定本机回环（compose 里 `API_BIND`）；对外暴露请放在反向代理/VPN 后并启用 TLS。
 
 #### 工具调用（前端抓图等）
-`companion` 模型支持 OpenAI `tools`：前端在请求里声明自己的工具（如 `capture_screen`、`fetch_image`），模型需要时返回 `finish_reason: "tool_calls"`；前端执行后，把 `assistant(tool_calls)` 和 `tool` 结果消息接在同一条用户消息后面再发一次，服务端继续这一轮。
+`mnemo` 模型支持 OpenAI `tools`：前端在请求里声明自己的工具（如 `capture_screen`、`fetch_image`），模型需要时返回 `finish_reason: "tool_calls"`；前端执行后，把 `assistant(tool_calls)` 和 `tool` 结果消息接在同一条用户消息后面再发一次，服务端继续这一轮。
 - 工具结果里的图片：放进 `tool` 消息的 `content`（`image_url` 的 base64 `data:` URL 数组，或直接给 `data:image/...` 字符串），服务端用读图模型转写成文字再交给对话模型。
 - 这一轮的工具往返**不写入长期历史**，只存用户原话和最终回复。
 - 每轮工具调用上限 `MAX_TOOL_ROUNDS`（默认 4）。最后 `TOOL_GRACE_ROUNDS`（默认 3，最多取上限的一半）轮开始时会告诉模型“还剩几次”，让它合并步骤、留出收尾；到限后不再提供工具，模型只能汇报已完成的、当前状态和下一步，这条汇报会像普通回复一样存下来，你回复“继续”就从它接着做（工具结果本身不会带到下一轮）。
@@ -124,7 +124,7 @@ PLUGIN_TIMEOUT=180                         # 单次工具调用的秒数
 ### 在受限环境中构建
 项目没有任何第三方模块，构建不会下载依赖：
 ```bash
-go build -trimpath -o companion ./cmd/companion     # 只需要 Go ≥ 1.22 工具链
+go build -trimpath -o mnemo ./cmd/mnemo     # 只需要 Go ≥ 1.22 工具链
 make test                                           # go test -race ./...
 ```
 - Docker 能拉到 `golang` 镜像：`docker compose build`（可用 `--build-arg GO_IMAGE=... BASE_IMAGE=...` 指向内部镜像仓库）。
@@ -166,7 +166,7 @@ docker run --rm <镜像名> defaults profile > config/profile.md
 ### 换模型后记忆如何延续
 - 记忆是**纯文本**（附 `by_model` 记录是谁写的），与对话模型无关：把 `LLM_*` 从 DeepSeek 改成 Qwen，记忆、档案、摘要、学习进度原样可用。
 - 向量只和**嵌入模型**绑定。若改了 `EMBED_MODEL`，旧向量会被识别为不匹配：期间自动退化为关键词检索，并在启动时（`AUTO_REEMBED=true`）后台重新计算；也可手动 `/reembed`。
-- 迁移/备份：`companion export > mem.json`（不含向量）；在新实例 `companion import mem.json`（需配置 `EMBED_*`，导入时重算向量）。
+- 迁移/备份：`mnemo export > mem.json`（不含向量）；在新实例 `mnemo import mem.json`（需配置 `EMBED_*`，导入时重算向量）。
 - **记忆连续 ≠ 人格连续**：不同模型语气不同。用 `/pin` 把你喜欢的回复固定为“风格示例”，会放进系统提示，帮助新模型对齐语气；`persona.md` 可直接编辑（见上面“自定义人设与档案”）。
 
 ### 命令
@@ -225,17 +225,17 @@ No inbound ports are needed (Telegram long polling, outbound only).
 ### Running without Docker
 The program is a single static binary and does not need Docker:
 ```bash
-make build                                   # needs Go ≥ 1.22, produces bin/companion
+make build                                   # needs Go ≥ 1.22, produces bin/mnemo
 cp .env.example .env                         # fill TELEGRAM_TOKEN, LLM_*, EMBED_*, ...
 set -a; source .env; set +a                  # the program does not read .env itself; export the variables first
 export DATA_DIR=$PWD/data CONFIG_DIR=$PWD/config
 mkdir -p "$DATA_DIR" "$CONFIG_DIR"
-./bin/companion defaults persona > config/persona.md   # optional: extract the example persona and edit it any time
-./bin/companion run
+./bin/mnemo defaults persona > config/persona.md   # optional: extract the example persona and edit it any time
+./bin/mnemo run
 ```
 - `DATA_DIR` defaults to `/data` (the in-container path), so outside a container you must point it at a writable directory. Only one process may use a data directory at a time; do not run it alongside the Docker version.
 - When loading `.env` with a shell `source`, wrap JSON values in single quotes: `LLM_EXTRA_BODY='{"thinking":{"type":"disabled"}}'`. Docker Compose does not strip quotes, so sharing one `.env` between both ways conflicts; keep two files.
-- `Ctrl+C` exits cleanly. To keep it running in the background use `nohup ./bin/companion run > mnemo.log 2>&1 &`, or a systemd service:
+- `Ctrl+C` exits cleanly. To keep it running in the background use `nohup ./bin/mnemo run > mnemo.log 2>&1 &`, or a systemd service:
 ```ini
 [Unit]
 Description=mnemo
@@ -245,7 +245,7 @@ After=network-online.target
 WorkingDirectory=/opt/mnemo
 EnvironmentFile=/opt/mnemo/.env
 Environment=DATA_DIR=/opt/mnemo/data CONFIG_DIR=/opt/mnemo/config
-ExecStart=/opt/mnemo/companion run
+ExecStart=/opt/mnemo/mnemo run
 Restart=on-failure
 
 [Install]
@@ -258,20 +258,20 @@ Set `API_ADDR=:8088` and `API_KEY=<long random string>` and the service also exp
 
 | Endpoint | Notes |
 |---|---|
-| `POST /v1/chat/completions` | Model `companion`: with memory and persona. **Only the last user message is used**; history and system messages sent by the frontend are ignored (history and memory are managed server-side). Supports `stream`. |
-| Same, model `companion-raw` | Plain pass-through to the chat backend: no memory, nothing stored. Point the frontend's auxiliary tasks (title/tag generation, etc.) here to avoid polluting memory. |
+| `POST /v1/chat/completions` | Model `mnemo`: with memory and persona. **Only the last user message is used**; history and system messages sent by the frontend are ignored (history and memory are managed server-side). Supports `stream`. |
+| Same, model `mnemo-raw` | Plain pass-through to the chat backend: no memory, nothing stored. Point the frontend's auxiliary tasks (title/tag generation, etc.) here to avoid polluting memory. |
 | `GET /v1/models` | Lists the two models above |
 | `GET /v1/memory?q=` · `DELETE /v1/memory/{id}` | Browse/search and delete memories (a frontend can build a memory panel on this) |
 | `GET /healthz` | No auth required |
 
-- In your frontend: Base URL `http://<host>:8088/v1`, Key = `API_KEY`, model `companion`.
-- The default conversation is shared with the smallest user ID in the Telegram allowlist, so **the web frontend and Telegram share the same memory and history**. Use the header `X-Companion-Chat: <name>` (or the `user` field) to open a separate conversation.
+- In your frontend: Base URL `http://<host>:8088/v1`, Key = `API_KEY`, model `mnemo`.
+- The default conversation is shared with the smallest user ID in the Telegram allowlist, so **the web frontend and Telegram share the same memory and history**. Use the header `X-Mnemo-Chat: <name>` (or the `user` field) to open a separate conversation.
 - Images: base64 `data:` URLs in `image_url` are supported. **Remote URLs are never fetched on your behalf.**
 - Streaming replays the finished reply in chunks (this keeps memory writes consistent), so time to first token equals the time to generate the whole reply.
 - Binds to loopback only by default (`API_BIND` in compose). To expose it, put it behind a reverse proxy or VPN with TLS.
 
 #### Tool calling (frontend fetches images, etc.)
-The `companion` model supports OpenAI `tools`: the frontend declares its own tools (e.g. `capture_screen`, `fetch_image`) in the request. When the model needs one it returns `finish_reason: "tool_calls"`; the frontend runs it and sends the request again with the `assistant(tool_calls)` message and the `tool` result message appended after the same user message, and the server continues that turn.
+The `mnemo` model supports OpenAI `tools`: the frontend declares its own tools (e.g. `capture_screen`, `fetch_image`) in the request. When the model needs one it returns `finish_reason: "tool_calls"`; the frontend runs it and sends the request again with the `assistant(tool_calls)` message and the `tool` result message appended after the same user message, and the server continues that turn.
 - Images in tool results: put them in the `tool` message `content` (an array of base64 `data:` `image_url` parts, or a plain `data:image/...` string). The server transcribes them to text with the vision model before handing them to the chat model.
 - The tool round trip of a turn is **not written to long-term history**; only the user's own words and the final reply are stored.
 - Tool calls per turn are capped by `MAX_TOOL_ROUNDS` (default 4). For the last `TOOL_GRACE_ROUNDS` (default 3, at most half the cap) rounds the model is told how many calls it has left so it can batch steps and leave room to wrap up; at the cap no tools are offered and it can only report what is done, the current state and the next step. That report is stored like any reply, so "continue" picks up from it (tool results themselves are not carried over).
@@ -319,7 +319,7 @@ The recent-message window is trimmed in batches (the rolling summary cuts from 1
 ### Building in restricted environments
 The project has no third-party modules, so building downloads no dependencies:
 ```bash
-go build -trimpath -o companion ./cmd/companion     # only needs a Go ≥ 1.22 toolchain
+go build -trimpath -o mnemo ./cmd/mnemo     # only needs a Go ≥ 1.22 toolchain
 make test                                           # go test -race ./...
 ```
 - If Docker can pull the `golang` image: `docker compose build` (use `--build-arg GO_IMAGE=... BASE_IMAGE=...` to point at an internal registry).
@@ -361,7 +361,7 @@ After `persona.md` the system prompt carries short "style notes" (`data/style.js
 ### How memory carries over when you swap models
 - Memory is **plain text** (with `by_model` recording who wrote it) and independent of the chat model: change `LLM_*` from DeepSeek to Qwen and memories, profile, summary and learning progress work as before.
 - Vectors are tied only to the **embedding model**. If `EMBED_MODEL` changes, old vectors are detected as mismatched: retrieval falls back to keyword search meanwhile, and re-embeds in the background at startup (`AUTO_REEMBED=true`) or on manual `/reembed`.
-- Migration/backup: `companion export > mem.json` (no vectors); on the new instance `companion import mem.json` (needs `EMBED_*`, vectors are recomputed on import).
+- Migration/backup: `mnemo export > mem.json` (no vectors); on the new instance `mnemo import mem.json` (needs `EMBED_*`, vectors are recomputed on import).
 - **Continuous memory ≠ continuous personality**: different models sound different. Use `/pin` to fix replies you like as style examples; they go into the system prompt and help a new model match the tone. `persona.md` can be edited directly (see "Customizing the persona and profile" above).
 
 ### Commands

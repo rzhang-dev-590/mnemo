@@ -9,10 +9,10 @@ import (
 	"sync"
 	"testing"
 
-	"companion/internal/config"
-	"companion/internal/llm"
-	"companion/internal/telegram"
-	"companion/internal/testutil"
+	"mnemo/internal/config"
+	"mnemo/internal/llm"
+	"mnemo/internal/telegram"
+	"mnemo/internal/testutil"
 )
 
 type voiceTG struct {

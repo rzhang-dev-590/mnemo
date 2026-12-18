@@ -18,10 +18,10 @@ import (
 	"strings"
 	"time"
 
-	"companion/internal/llm"
-	"companion/internal/store"
-	"companion/internal/style"
-	"companion/internal/textutil"
+	"mnemo/internal/llm"
+	"mnemo/internal/store"
+	"mnemo/internal/style"
+	"mnemo/internal/textutil"
 )
 
 const reviewSystem = `你是一个对话风格教练。一个 AI 角色（下文称“她”）在和用户（下文称“他”）长期聊天。

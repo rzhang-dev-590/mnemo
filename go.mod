@@ -1,3 +1,3 @@
-module companion
+module mnemo
 
 go 1.22

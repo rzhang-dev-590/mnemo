@@ -12,9 +12,9 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"companion/internal/config"
-	"companion/internal/llm"
-	"companion/internal/testutil"
+	"mnemo/internal/config"
+	"mnemo/internal/llm"
+	"mnemo/internal/testutil"
 )
 
 func TestSearxngSearchRunsServerSide(t *testing.T) {

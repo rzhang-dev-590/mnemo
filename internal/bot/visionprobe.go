@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"companion/internal/llm"
+	"mnemo/internal/llm"
 )
 
 // A vision backend that does not actually accept images (for example deepseek-v4-pro) may not return an

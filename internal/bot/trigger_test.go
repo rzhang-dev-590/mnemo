@@ -1,10 +1,10 @@
 package bot
 
 import (
-	"companion/internal/store"
-	"companion/internal/telegram"
 	"context"
 	"fmt"
+	"mnemo/internal/store"
+	"mnemo/internal/telegram"
 	"net/http"
 	"net/http/httptest"
 	"strings"

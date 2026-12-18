@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"companion/internal/config"
-	"companion/internal/llm"
-	"companion/internal/testutil"
+	"mnemo/internal/config"
+	"mnemo/internal/llm"
+	"mnemo/internal/testutil"
 )
 
 // eventSink is a plugin server that declares which events it wants and records what it receives.

@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"companion/internal/config"
-	"companion/internal/llm"
-	"companion/internal/store"
-	"companion/internal/testutil"
+	"mnemo/internal/config"
+	"mnemo/internal/llm"
+	"mnemo/internal/store"
+	"mnemo/internal/testutil"
 )
 
 // errChat fails every call.

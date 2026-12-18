@@ -13,10 +13,10 @@ import (
 	"strings"
 	"time"
 
-	"companion/internal/config"
-	"companion/internal/llm"
-	"companion/internal/store"
-	"companion/internal/textutil"
+	"mnemo/internal/config"
+	"mnemo/internal/llm"
+	"mnemo/internal/store"
+	"mnemo/internal/textutil"
 )
 
 const (

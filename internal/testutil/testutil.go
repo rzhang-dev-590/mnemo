@@ -8,8 +8,8 @@ import (
 	"math"
 	"sync"
 
-	"companion/internal/llm"
-	"companion/internal/textutil"
+	"mnemo/internal/llm"
+	"mnemo/internal/textutil"
 )
 
 // Embed is a deterministic bag-of-bigrams embedder; different Name => different vector space.

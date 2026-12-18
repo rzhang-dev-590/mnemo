@@ -37,7 +37,7 @@ func TestLoadErrors(t *testing.T) {
 
 func TestAPIValidation(t *testing.T) {
 	c, _ := Load(mapEnv(map[string]string{"API_ADDR": ":8088", "LLM_BASE_URL": "http://x", "LLM_MODEL": "m", "EMBED_BASE_URL": "http://e", "EMBED_MODEL": "e"}))
-	if len(c.Validate()) != 1 || c.APIModel != "companion" {
+	if len(c.Validate()) != 1 || c.APIModel != "mnemo" {
 		t.Fatalf("API without key must be rejected: %v", c.Validate())
 	}
 	c.APIKey = "k"

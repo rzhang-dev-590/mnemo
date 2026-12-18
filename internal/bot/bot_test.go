@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"companion/internal/config"
-	"companion/internal/store"
-	"companion/internal/telegram"
-	"companion/internal/testutil"
+	"mnemo/internal/config"
+	"mnemo/internal/store"
+	"mnemo/internal/telegram"
+	"mnemo/internal/testutil"
 )
 
 type fakeTG struct {

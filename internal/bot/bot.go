@@ -18,15 +18,15 @@ import (
 	"sync/atomic"
 	"time"
 
-	"companion/internal/assets"
-	"companion/internal/config"
-	"companion/internal/llm"
-	"companion/internal/memory"
-	"companion/internal/prompt"
-	"companion/internal/speech"
-	"companion/internal/store"
-	"companion/internal/style"
-	"companion/internal/telegram"
+	"mnemo/internal/assets"
+	"mnemo/internal/config"
+	"mnemo/internal/llm"
+	"mnemo/internal/memory"
+	"mnemo/internal/prompt"
+	"mnemo/internal/speech"
+	"mnemo/internal/store"
+	"mnemo/internal/style"
+	"mnemo/internal/telegram"
 )
 
 const help = `可用命令：
