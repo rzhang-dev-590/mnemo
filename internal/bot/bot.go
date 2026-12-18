@@ -356,6 +356,9 @@ type TurnOpts struct {
 	// message but is never stored as something the user said; only the reply joins the conversation.
 	Instruction string
 
+	// Stream asks for the reply to be delivered as delta events while the model writes it (when the backend supports it).
+	Stream bool
+
 	// OnEvent, if set, is called for every tool call, tool result, produced file and the final text of the turn.
 	OnEvent func(TurnEvent)
 
@@ -531,6 +534,7 @@ func (a *App) respondTools(ctx context.Context, chat int64, text string, imgs []
 	rounds := countRounds(opts.Tail)
 	var res llm.Result
 	nudged, warned := false, false
+	live := &liveSink{}
 	for {
 		limited := rounds >= a.cfg.MaxToolRounds
 		if limited {
@@ -540,9 +544,27 @@ func (a *App) respondTools(ctx context.Context, chat int64, text string, imgs []
 			warned = true // once per turn, so the prompt prefix stays stable afterwards
 			msgs = append(msgs, llm.Text("system", graceNotice(a.cfg.MaxToolRounds-rounds)))
 		}
-		if len(tools) > 0 && !limited { // at the cap no tools are offered, so the model can only answer
+		if live.sent {
+			opts.emitTurn(TurnEvent{Kind: EvReset}) // the previous round's preview was not the final answer
+			live = &liveSink{}
+		}
+		sc, canStream := a.chat.(llm.StreamCompleter)
+		streaming := opts.Stream && canStream
+		onText := func(p string) {
+			if v := live.lt.push(p); v != "" {
+				live.sent = true
+				opts.emitTurn(TurnEvent{Kind: EvDelta, Text: v})
+			}
+		}
+		switch {
+		case streaming && len(tools) > 0 && !limited:
+			res, err = sc.CompleteStream(ctx, msgs, tools, a.cfg.Temperature, onText)
+		case streaming && limited:
+			res, err = sc.CompleteStream(ctx, msgs, nil, a.cfg.Temperature, onText)
+			res.ToolCalls = nil
+		case len(tools) > 0 && !limited: // at the cap no tools are offered, so the model can only answer
 			res, err = tc.CompleteTools(ctx, msgs, tools, a.cfg.Temperature)
-		} else {
+		default:
 			res.Text, err = a.chat.Complete(ctx, msgs, a.cfg.Temperature)
 			res.ToolCalls = nil
 		}

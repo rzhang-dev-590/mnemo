@@ -57,7 +57,7 @@ func (a *App) runAPITurn(chat int64, text string, imgs []Image) {
 		defer l.Unlock()
 		a.touch(chat)
 		defer a.touch(chat)
-		if _, err := a.RespondTools(a.bg, chat, text, imgs, TurnOpts{Outbox: true}); err != nil {
+		if _, err := a.RespondTools(a.bg, chat, text, imgs, TurnOpts{Outbox: true, Stream: true}); err != nil {
 			slog.Warn("API turn failed", "err", err)
 			a.hub.publish(chat, TurnEvent{Kind: EvError, Text: truncate(err.Error(), 300)})
 		}

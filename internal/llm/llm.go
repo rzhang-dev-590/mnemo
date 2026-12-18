@@ -213,18 +213,7 @@ func (c *Client) chat(ctx context.Context, msgs []Message, tools json.RawMessage
 				ToolCalls        json.RawMessage `json:"tool_calls"`
 			} `json:"message"`
 		} `json:"choices"`
-		Usage struct {
-			PromptTokens     int  `json:"prompt_tokens"`
-			CompletionTokens int  `json:"completion_tokens"`
-			CacheHit         *int `json:"prompt_cache_hit_tokens"`
-			CacheMiss        *int `json:"prompt_cache_miss_tokens"`
-			PromptDetails    struct {
-				Cached int `json:"cached_tokens"`
-			} `json:"prompt_tokens_details"`
-			CompletionDetails struct {
-				Reasoning int `json:"reasoning_tokens"`
-			} `json:"completion_tokens_details"`
-		} `json:"usage"`
+		Usage usageWire `json:"usage"`
 	}
 	err := c.post(ctx, "/chat/completions", payload, &resp)
 	if err != nil && isSystemPositionError(err) && !c.midSystemAsUser.Load() {
@@ -240,24 +229,7 @@ func (c *Client) chat(ctx context.Context, msgs []Message, tools json.RawMessage
 	if len(resp.Choices) == 0 {
 		return Result{}, errors.New("chat endpoint returned no choices")
 	}
-	{
-		u := resp.Usage
-		hit := u.PromptDetails.Cached
-		if u.CacheHit != nil {
-			hit = *u.CacheHit
-		}
-		miss := max(u.PromptTokens-hit, 0)
-		if u.CacheMiss != nil {
-			miss = *u.CacheMiss
-		}
-		us := Usage{Hit: hit, Miss: miss, Out: u.CompletionTokens, Reasoning: u.CompletionDetails.Reasoning}
-		if c.OnUsage != nil {
-			c.OnUsage(us)
-		}
-		if sink, ok := ctx.Value(sinkKey{}).(*UsageSink); ok {
-			sink.add(us)
-		}
-	}
+	c.reportUsage(ctx, resp.Usage.convert())
 	m := resp.Choices[0].Message
 	r := Result{Text: textutil.StripThink(m.Content), Reasoning: m.ReasoningContent}
 	if t := bytes.TrimSpace(m.ToolCalls); len(t) > 2 && string(t) != "null" { // "[]" and null mean none
@@ -431,3 +403,38 @@ type netError struct{ err error }
 
 func (e *netError) Error() string { return e.err.Error() }
 func (e *netError) Unwrap() error { return e.err }
+
+// usageWire is the "usage" object of a chat completion (OpenAI fields plus DeepSeek's cache fields).
+type usageWire struct {
+	PromptTokens     int  `json:"prompt_tokens"`
+	CompletionTokens int  `json:"completion_tokens"`
+	CacheHit         *int `json:"prompt_cache_hit_tokens"`
+	CacheMiss        *int `json:"prompt_cache_miss_tokens"`
+	PromptDetails    struct {
+		Cached int `json:"cached_tokens"`
+	} `json:"prompt_tokens_details"`
+	CompletionDetails struct {
+		Reasoning int `json:"reasoning_tokens"`
+	} `json:"completion_tokens_details"`
+}
+
+func (u usageWire) convert() Usage {
+	hit := u.PromptDetails.Cached
+	if u.CacheHit != nil {
+		hit = *u.CacheHit
+	}
+	miss := max(u.PromptTokens-hit, 0)
+	if u.CacheMiss != nil {
+		miss = *u.CacheMiss
+	}
+	return Usage{Hit: hit, Miss: miss, Out: u.CompletionTokens, Reasoning: u.CompletionDetails.Reasoning}
+}
+
+func (c *Client) reportUsage(ctx context.Context, us Usage) {
+	if c.OnUsage != nil {
+		c.OnUsage(us)
+	}
+	if sink, ok := ctx.Value(sinkKey{}).(*UsageSink); ok {
+		sink.add(us)
+	}
+}

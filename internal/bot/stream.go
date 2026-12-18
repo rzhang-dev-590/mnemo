@@ -12,7 +12,9 @@ const (
 	EvToolCall   TurnEventKind = "tool_call"   // the model asked for a tool; it is about to run
 	EvToolResult TurnEventKind = "tool_result" // the tool finished; Text is a short preview, Elapsed how long it took
 	EvFile       TurnEventKind = "file"        // a tool produced a file for the user (Name, Mime, Size)
-	EvText       TurnEventKind = "text"        // the final reply text (not streamed token by token yet)
+	EvText       TurnEventKind = "text"        // the final reply text; authoritative, replaces anything shown from delta events
+	EvDelta      TurnEventKind = "delta"       // live preview: the next piece of the reply being written (only when TurnOpts.Stream)
+	EvReset      TurnEventKind = "reset"       // throw away the delta text shown so far; the model went on to call a tool or the text was dropped
 	EvUser       TurnEventKind = "user"        // a user message was stored (so other frontends can show it)
 	EvError      TurnEventKind = "error"       // the turn failed; Text says why
 	EvNotice     TurnEventKind = "notice"      // something the user should see right away (a plugin notice, a file receipt)
