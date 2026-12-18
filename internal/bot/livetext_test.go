@@ -1,6 +1,7 @@
 package bot
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -107,7 +108,7 @@ func TestAPITurnStreamsDeltasThenResetsOnToolCalls(t *testing.T) {
 func TestTurnsWithoutStreamKeepTheOnePieceReply(t *testing.T) {
 	app, _, _ := newToolApp(t, usageBackend(t), nil, nil) // a backend that streams or not, the turn did not ask for it
 	var deltas int
-	r, err := app.RespondTools(t.Context(), 42, "你好", nil, TurnOpts{OnEvent: func(e TurnEvent) {
+	r, err := app.RespondTools(context.Background(), 42, "你好", nil, TurnOpts{OnEvent: func(e TurnEvent) {
 		if e.Kind == EvDelta || e.Kind == EvReset {
 			deltas++
 		}
