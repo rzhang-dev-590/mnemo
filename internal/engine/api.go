@@ -147,6 +147,9 @@ func (a *App) chatFor(r *http.Request, user string) int64 {
 	if key == "" {
 		return a.defaultChat()
 	}
+	if n, err := strconv.ParseInt(key, 10, 64); err == nil && n > 0 {
+		return n // a number is a conversation ID of its own: a Telegram chat, so history carries over from the built-in Telegram frontend
+	}
 	h := fnv.New64a()
 	h.Write([]byte(key))
 	return -int64(h.Sum64()>>2) - 1 // negative: can never collide with a Telegram chat ID

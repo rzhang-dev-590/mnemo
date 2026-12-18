@@ -11,10 +11,12 @@ COPY . .
 ARG VERSION=dev
 # No third-party modules: nothing is downloaded during the build.
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/mnemo ./cmd/mnemo \
+ && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/mnemo-telegram ./cmd/mnemo-telegram \
  && mkdir -p /out/data
 
 FROM ${BASE_IMAGE}
 COPY --from=build /out/mnemo /mnemo
+COPY --from=build /out/mnemo-telegram /mnemo-telegram
 COPY --from=build --chown=65532:65532 /out/data /data
 ENV DATA_DIR=/data
 VOLUME ["/data"]

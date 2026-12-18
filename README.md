@@ -487,3 +487,37 @@ MIT
 - The key can be written as `api_key`; `api_key_env`, naming an environment variable, is better. A misspelt field, a duplicate name or an unset variable stops the start with a message instead of being ignored.
 - Each conversation chooses its own: `/model` lists and switches (`/model <name>`), the web page has a drop-down in the header, the API has `PUT /v1/backends`, and `model` in `/v1/chat/completions` may be a name. The choice is remembered. `DEFAULT_MODEL` sets what new conversations use.
 - Only the conversation model switches. Memory maintenance (`MAINT_*`), vision, embeddings and speech keep their backends, so changing the model does not change how memories are written or searched.
+
+## Telegram 前端（mnemo-telegram）
+
+Telegram 是一个独立的小程序，只通过上面的客户端 API 和 mnemo 通信；服务端不需要任何 Telegram 设置。
+
+```sh
+go build -o mnemo-telegram ./cmd/mnemo-telegram
+TELEGRAM_TOKEN=<bot token> ALLOWED_USER_IDS=<你的 Telegram 用户 ID> \
+MNEMO_URL=http://127.0.0.1:8080 MNEMO_API_KEY=<服务端的 API_KEY> ./mnemo-telegram
+```
+
+镜像里也有它，用 `/mnemo-telegram` 作为入口运行即可。要点：
+
+- **会话对应：** 私聊的 Telegram ID 就是服务端的会话键（数字键按字面当作会话号），所以原来内置 Telegram 的聊天记录和记忆会直接接上，不用迁移。网页、脚本用文字键，是各自独立的会话。
+- **功能不变：** 文字、命令（菜单取自 `GET /v1/commands`）、图片、文档、语音收发、文件回传、富文本回复（`TELEGRAM_RICH`，默认开）。
+- **服务端不要同时开内置 Telegram。** 两个程序用同一个 bot 轮询会互相抢消息：用这个程序时，服务端把 `TELEGRAM_TOKEN` 留空。
+- 轮询位置保存在 `OFFSET_FILE`（默认当前目录的 `tg_offset`）。事件流断线会自动重连并从上一条事件接着收；mnemo 重启期间产生的事件不补发。
+
+## Telegram frontend (mnemo-telegram)
+
+Telegram is a separate small program that talks to mnemo only through the client API above; the server needs no Telegram settings.
+
+```sh
+go build -o mnemo-telegram ./cmd/mnemo-telegram
+TELEGRAM_TOKEN=<bot token> ALLOWED_USER_IDS=<your Telegram user ID> \
+MNEMO_URL=http://127.0.0.1:8080 MNEMO_API_KEY=<the server's API_KEY> ./mnemo-telegram
+```
+
+The image contains it too: run it with `/mnemo-telegram` as the entrypoint. Notes:
+
+- **Conversations:** a private chat's Telegram ID is the conversation key on the server (a numeric key is taken literally as the conversation number), so the history and memories of the built-in Telegram frontend carry straight over. The web page and scripts use text keys and are separate conversations.
+- **Features are the same:** text, commands (the menu comes from `GET /v1/commands`), images, documents, voice both ways, files sent back, rich replies (`TELEGRAM_RICH`, on by default).
+- **Do not run the built-in Telegram on the server at the same time.** Two programs polling one bot fight over messages: leave `TELEGRAM_TOKEN` empty on the server when you use this program.
+- The polling position is kept in `OFFSET_FILE` (default `tg_offset` in the working directory). The event stream reconnects by itself and resumes from the last event; events produced while mnemo was down are not replayed.

@@ -136,3 +136,21 @@ func TestTaskAPICreateListUpdateAndTheRulesStillHold(t *testing.T) {
 		t.Fatalf("unauthenticated -> %d", code)
 	}
 }
+
+func TestNumericChatKeysAreTheConversationWithThatNumber(t *testing.T) {
+	_, srv, st := newToolApp(t, &testutil.Chat{Replies: []string{"好"}}, nil, nil)
+	s := openStream(t, srv, "?chat=42", nil)
+	apiDo(t, srv, "POST", "/v1/messages?chat=42", "secret", `{"text":"来自外部的 Telegram 前端"}`)
+	s.next()
+	s.next()
+	if got := st.MessagesAfter(42, 0, 10); len(got) != 2 {
+		t.Fatalf("the conversation of Telegram chat 42 has %d messages", len(got))
+	}
+	// text keys still get their own (negative) conversations
+	if got := st.MessagesAfter(-1, 0, 10); len(got) != 0 {
+		t.Fatalf("%v", got)
+	}
+	if a, b := (&App{}).chatFor(httptest.NewRequest("GET", "/", nil), "-5"), (&App{}).chatFor(httptest.NewRequest("GET", "/", nil), "0"); a >= 0 || b >= 0 {
+		t.Fatalf("only positive numbers are taken literally: %d %d", a, b)
+	}
+}
