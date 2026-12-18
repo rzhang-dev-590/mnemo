@@ -16,6 +16,7 @@
 //	toolrec.go       the tool-call log and how each turn ended; livetext.go: live preview text of a reply
 //	stream.go hub.go TurnEvent and the per-conversation event hub behind GET /v1/stream
 //	api*.go          the client API (chat completions, messages, stream, files, memory); outbox.go: files for download
+//	providers.go     ToolProvider: the extension point for extra tool sources (MCP is one, outside the engine)
 //	maintenance.go   summaries and memory extraction in the background; trigger.go: scheduled turns
 //	commands.go      the chat commands (/status, /memory, ...); voice*.go: speech in and out over the API
 //

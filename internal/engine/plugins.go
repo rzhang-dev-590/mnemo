@@ -210,11 +210,13 @@ func (a *App) discoverAll(ctx context.Context) string {
 			slog.Warn("plugin discovery failed", "plugin", u, "err", err)
 		}
 	}
+	a.discoverProviders(ctx)
 	return a.pluginStatus()
 }
 
 // ensurePlugins retries servers that have offered nothing yet (down at startup, say), at most once a minute each.
 func (a *App) ensurePlugins(ctx context.Context) {
+	a.ensureProviders(ctx)
 	if len(a.plug.urls) == 0 {
 		return
 	}
@@ -240,7 +242,7 @@ func (a *App) pluginStatus() string {
 	p := a.plug
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if len(p.urls) == 0 {
+	if len(p.urls) == 0 && a.provs.empty() {
 		return "没有配置插件（PLUGIN_URLS 为空）。"
 	}
 	var urls []string
@@ -259,6 +261,9 @@ func (a *App) pluginStatus() string {
 		default:
 			fmt.Fprintf(&b, "✓ %s\n   %s\n", u, strings.Join(st.tools, ", "))
 		}
+	}
+	if ps := a.providerStatus(); ps != "" {
+		b.WriteString(ps)
 	}
 	return strings.TrimSpace(b.String())
 }
@@ -285,6 +290,9 @@ func (a *App) runTool(ctx context.Context, c toolCall, ts *turnState) string {
 	}
 	if a.plug.has(c.Function.Name) {
 		return a.callPlugin(ctx, c, ts)
+	}
+	if a.provs.has(c.Function.Name) {
+		return a.callProvider(ctx, c, ts)
 	}
 	return a.runBuiltin(ctx, c)
 }
@@ -345,35 +353,11 @@ func (a *App) callPlugin(ctx context.Context, c toolCall, ts *turnState) string 
 	if n := strings.TrimSpace(out.Notify); n != "" && ts.notify != nil {
 		ts.notify(truncate(n, pluginMaxNotify))
 	}
-	var notes []string
+	files := make([]OutFile, len(out.Files))
 	for i, f := range out.Files {
-		name := safeFileName(f.Name)
-		switch {
-		case i >= pluginMaxFiles:
-			notes = append(notes, "[文件过多，已忽略："+name+"]")
-		case len(f.Data) == 0:
-			notes = append(notes, "[空文件，已忽略："+name+"]")
-		case len(f.Data) > pluginMaxFile:
-			notes = append(notes, "[文件超过大小上限，已忽略："+name+"]")
-		case !ts.deliver:
-			notes = append(notes, "[已生成 "+name+"，但当前渠道无法发送文件，请告诉用户]")
-		default:
-			mime := f.Mime
-			if mime == "" {
-				mime = "application/octet-stream"
-			}
-			ts.files = append(ts.files, OutFile{Name: name, Mime: mime, Data: f.Data})
-			notes = append(notes, "[文件已发送给用户："+name+"]")
-		}
+		files[i] = OutFile{Name: f.Name, Mime: f.Mime, Data: f.Data}
 	}
-	res := truncate(strings.TrimSpace(out.Text), pluginMaxText)
-	if len(notes) > 0 {
-		res = strings.TrimSpace(res + "\n" + strings.Join(notes, "\n"))
-	}
-	if res == "" {
-		res = "完成（无输出）"
-	}
-	return res
+	return finishToolOutput(ts, out.Text, files)
 }
 
 // safeFileName keeps only a plain base name: no directories, no control characters.

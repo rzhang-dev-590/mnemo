@@ -24,6 +24,10 @@ import (
 
 var version = "dev"
 
+// providerSources are the optional tool sources compiled into this binary (see mcp.go). Each returns the providers it
+// wants and a function to stop them at shutdown.
+var providerSources []func(*config.Config) ([]engine.ToolProvider, func(), error)
+
 const usage = `usage: mnemo [command]
 
   run           run the server (default)
@@ -117,6 +121,16 @@ func run() int {
 	}
 	if cfg.TTS != nil {
 		deps.TTS = speech.New(*cfg.TTS)
+	}
+	for _, src := range providerSources {
+		ps, closeFn, err := src(cfg)
+		if err != nil {
+			return fail("%v", err)
+		}
+		if closeFn != nil {
+			defer closeFn()
+		}
+		deps.Providers = append(deps.Providers, ps...)
 	}
 	app, err := engine.New(cfg, deps)
 	if err != nil {

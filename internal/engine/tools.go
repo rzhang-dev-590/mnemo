@@ -29,7 +29,7 @@ func (a *App) isBuiltin(name string) bool {
 	if taskTools[name] {
 		return a.cfg.TasksEnabled
 	}
-	return (a.cfg.SearchEnabled && builtinNames[name]) || a.plug.has(name)
+	return (a.cfg.SearchEnabled && builtinNames[name]) || a.plug.has(name) || a.provs.has(name)
 }
 
 // voiceReady reports whether replies can be spoken at all: a TTS backend is configured.
@@ -119,6 +119,7 @@ func (a *App) mergeTools(client json.RawMessage) (json.RawMessage, error) {
 		arr = append(arr, tt...)
 	}
 	arr = append(arr, a.plug.defs()...)
+	arr = append(arr, a.provs.defs()...)
 	if len(arr) == 0 {
 		return nil, nil
 	}

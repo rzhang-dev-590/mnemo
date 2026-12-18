@@ -486,6 +486,33 @@ MIT
 - Each conversation chooses its own: `/model` lists and switches (`/model <name>`), the web page has a drop-down in the header, the API has `PUT /v1/backends`, and `model` in `/v1/chat/completions` may be a name. The choice is remembered. `DEFAULT_MODEL` sets what new conversations use.
 - Only the conversation model switches. Memory maintenance (`MAINT_*`), vision, embeddings and speech keep their backends, so changing the model does not change how memories are written or searched.
 
+## MCP 工具（可选，可整体删除）
+
+mnemo 可以作为 MCP 客户端，把 MCP 服务器的工具交给模型。它是**独立的可选模块**：代码在 `internal/mcp`，接入点只有 `cmd/mnemo/mcp.go` 一个文件；引擎本身不引用它（有测试保证）。不想要，就删掉这两处，其余照常编译运行。
+
+在 `CONFIG_DIR/mcp.json`（或 `MCP_FILE` 指定的路径）里**由你自己定义**服务器，没有任何内置：
+
+```json
+{"servers": {
+  "files": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "/data"]},
+  "wiki":  {"url": "https://example.com/mcp", "headers": {"Authorization": "Bearer ${WIKI_TOKEN}"}, "timeout_seconds": 60}
+}}
+```
+
+- 两种方式：`command`（本地程序，stdio）或 `url`（Streamable HTTP）。也接受其他客户端常用的 `"mcpServers"` 写法；`"disabled": true` 暂时停用。
+- `${NAME}` 会在启动服务器时替换成环境变量，密钥不必写进文件；变量没设会报错而不是悄悄变成空串。
+- 本地服务器**只拿到最小环境**（PATH、HOME 等）加上你写在 `env` 里的变量，不会看到服务端的 `API_KEY`、`LLM_*` 等机密。
+- 模型看到的工具名是 `服务器名_工具名`，所以两个服务器都叫 `search` 也不冲突。
+- `/plugins` 显示每个服务器的状态，`/plugins reload` 重新读取工具列表；服务器挂了会在下次调用或每分钟重试时重连。
+- 文本、图片、音频、嵌入资源和结构化结果都支持，图片/音频会作为文件发给用户。工具自己报错（`isError`）会原样交给模型。
+- 不支持：旧的 HTTP+SSE 传输、服务器反向请求的 sampling/roots，以及 prompts/resources 本身（只用 tools）。
+
+自己写别的工具来源：实现 `engine.ToolProvider`（四个方法），在 `Deps.Providers` 里交给引擎即可，MCP 就是这样接入的。
+
+## 写自己的前端
+
+`internal/client` 是客户端 API 的 Go 封装（发消息/文件/命令、跟随事件流并自动续传），不依赖引擎，`internal/tgbridge` 就是用它写的。别的聊天软件（Discord、Slack、QQ……）照这个写一个小程序即可，不需要改服务端。
+
 ## Telegram 前端（mnemo-telegram）
 
 Telegram 是一个独立的小程序，只通过上面的客户端 API 和 mnemo 通信；服务端不需要任何 Telegram 设置。
@@ -502,6 +529,33 @@ MNEMO_URL=http://127.0.0.1:8080 MNEMO_API_KEY=<服务端的 API_KEY> ./mnemo-tel
 - **功能不变：** 文字、命令（菜单取自 `GET /v1/commands`）、图片、文档、语音收发、文件回传、富文本回复（`TELEGRAM_RICH`，默认开）。
 - **服务端已不再内置 Telegram。** `TELEGRAM_TOKEN`、`TELEGRAM_RICH`、`TELEGRAM_API_BASE` 只属于这个程序；服务端把 `DEFAULT_CHAT` 设成你的 Telegram 用户 ID，网页和 Telegram 就是同一个会话。
 - 轮询位置保存在 `OFFSET_FILE`（默认当前目录的 `tg_offset`）。事件流断线会自动重连并从上一条事件接着收；mnemo 重启期间产生的事件不补发。
+
+## MCP tools (optional, removable as a whole)
+
+mnemo can be an MCP client and hand the tools of MCP servers to the model. It is an **independent optional module**: the code is in `internal/mcp` and the only place that touches it is the file `cmd/mnemo/mcp.go`; the engine does not import it (a test enforces that). If you do not want it, delete those two and everything else builds and runs as before.
+
+Servers are **defined by you** in `CONFIG_DIR/mcp.json` (or the path in `MCP_FILE`); nothing is built in:
+
+```json
+{"servers": {
+  "files": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "/data"]},
+  "wiki":  {"url": "https://example.com/mcp", "headers": {"Authorization": "Bearer ${WIKI_TOKEN}"}, "timeout_seconds": 60}
+}}
+```
+
+- Two kinds: `command` (a local program, stdio) or `url` (Streamable HTTP). The `"mcpServers"` spelling other clients use is accepted too; `"disabled": true` switches one off.
+- `${NAME}` is replaced by the environment variable when a server is started, so secrets need not be in the file; an unset variable is an error, not an empty string.
+- A local server gets **a minimal environment only** (PATH, HOME, ...) plus what you put under `env`; it never sees the server's `API_KEY`, `LLM_*` or other secrets.
+- The model sees tools as `server_tool`, so two servers can both have a `search`.
+- `/plugins` shows each server's state and `/plugins reload` re-reads the tool lists; a dead server is reconnected on the next call or the next minute's retry.
+- Text, image, audio, embedded-resource and structured results are supported; images and audio are delivered to the user as files. A tool's own failure (`isError`) is passed to the model as is.
+- Not supported: the legacy HTTP+SSE transport, server-initiated sampling/roots, and prompts/resources as such (tools only).
+
+Another source of tools: implement `engine.ToolProvider` (four methods) and pass it in `Deps.Providers`; that is how MCP plugs in.
+
+## Writing your own frontend
+
+`internal/client` is a Go wrapper of the client API (send messages, files and commands; follow the event stream with automatic resume). It does not depend on the engine, and `internal/tgbridge` is built on it. For another chat app (Discord, Slack, QQ, ...) write a small program the same way; the server needs no change.
 
 ## Telegram frontend (mnemo-telegram)
 

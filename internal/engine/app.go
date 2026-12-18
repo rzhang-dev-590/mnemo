@@ -36,17 +36,18 @@ type Synthesizer interface {
 }
 
 type Deps struct {
-	Store  *store.Store
-	Chat   llm.Completer
-	Models []Backend // further selectable chat models (Chat is the one named "default")
-	Maint  llm.Completer
-	Vision llm.Completer // nil disables image reading
-	Review llm.Completer // style review; nil uses Maint
-	STT    Transcriber   // nil: voice messages are not understood
-	TTS    Synthesizer   // nil: no voice replies
-	Embed  llm.Embedder
-	Tasks  TaskManager // nil: tasks are kept in the data directory
-	Now    func() time.Time
+	Store     *store.Store
+	Chat      llm.Completer
+	Models    []Backend // further selectable chat models (Chat is the one named "default")
+	Maint     llm.Completer
+	Vision    llm.Completer // nil disables image reading
+	Review    llm.Completer // style review; nil uses Maint
+	STT       Transcriber   // nil: voice messages are not understood
+	TTS       Synthesizer   // nil: no voice replies
+	Embed     llm.Embedder
+	Tasks     TaskManager    // nil: tasks are kept in the data directory
+	Providers []ToolProvider // extra tool sources (see providers.go); none: only built-in and HTTP plugin tools
+	Now       func() time.Time
 }
 
 type App struct {
@@ -79,6 +80,7 @@ type App struct {
 	evQ           map[string]*eventQueue // per plugin server: events waiting to be delivered, in order
 	fetchc        *http.Client           // web_fetch (SEARCH_PROVIDER=searxng): guarded against internal addresses
 	plug          *pluginSet             // tool plugin servers (PLUGIN_URLS), see plugins.go
+	provs         *providerSet           // tool providers handed in through Deps, see providers.go
 	visionState   atomic.Int32           // visionUnknown / visionOK / visionBad, see visionprobe.go
 	probeCode     func() string          // tests override the random probe code
 
@@ -134,6 +136,7 @@ func New(cfg *config.Config, d Deps) (*App, error) {
 	}
 	a.style = sty
 	a.plug = newPluginSet(cfg.PluginURLs)
+	a.provs = newProviderSet(d.Providers)
 	a.fetchc = newFetchClient(cfg.FetchAllowPrivate, a.checkFetchHost)
 	for kind, c := range map[string]llm.Completer{"chat": d.Chat, "maint": d.Maint, "vision": d.Vision, "review": d.Review} {
 		if cl, ok := c.(*llm.Client); ok && cl != nil {
@@ -219,7 +222,7 @@ func (a *App) Run(ctx context.Context) error {
 	if a.vision != nil && a.cfg.VisionProbe {
 		a.goBG(func() { a.startupProbe(ctx) })
 	}
-	if len(a.cfg.PluginURLs) > 0 {
+	if len(a.cfg.PluginURLs) > 0 || !a.provs.empty() {
 		a.goBG(func() {
 			slog.Info("plugins", "status", a.discoverAll(ctx))
 			a.emit("startup", a.defaultChat(), nil)
