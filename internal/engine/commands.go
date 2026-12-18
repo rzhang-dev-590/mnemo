@@ -26,6 +26,7 @@ const help = `可用命令：
 /reset  让对话从头开始（清空摘要与近期窗口，保留记忆/档案/风格示例）
 /style  风格笔记与复盘：/style review 立即复盘；approve / reject 审批提案；rollback 回滚；bad <原因> 标记刚才那句说得不好
 /status  查看后端、记忆与 token 用量（含缓存命中率）
+/model  查看可用的对话模型；/model <名字> 只给这个对话切换模型（记忆整理等不变）
 /balance  查询 DeepSeek 账户余额
 /visiontest  检测读图模型是否真的能读图
 /voice  语音回复：/voice on 总是语音；auto 仅当我发语音时；weighted 按概率随机；off 关闭（你说“发条语音”时一定发语音）
@@ -256,6 +257,8 @@ func (a *App) runCommand(ctx context.Context, chat int64, text string, reply fun
 			return
 		}
 		reply(a.pluginStatus())
+	case "/model":
+		a.modelCommand(chat, rest, reply)
 	case "/voice":
 		if a.tts == nil {
 			reply("当前没有启用语音回复（设置 TTS_ENABLED=true 以及 TTS_BASE_URL / TTS_MODEL）")
@@ -288,7 +291,7 @@ func (a *App) runCommand(ctx context.Context, chat int64, text string, reply fun
 		}
 		reply("读图自检通过：模型能读出测试图里的数字。")
 	case "/balance":
-		b, ok := a.chat.(interface {
+		b, ok := a.backendFor(chat, "").Chat.(interface {
 			Balance(context.Context) (string, error)
 		})
 		if !ok {

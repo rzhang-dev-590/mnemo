@@ -56,6 +56,7 @@ type VoiceSender interface {
 type Deps struct {
 	Store  *store.Store
 	Chat   llm.Completer
+	Models []Backend // further selectable chat models (Chat is the one named "default")
 	Maint  llm.Completer
 	Vision llm.Completer // nil disables image reading
 	Review llm.Completer // style review; nil uses Maint
@@ -71,6 +72,7 @@ type App struct {
 	cfg           *config.Config
 	st            *store.Store
 	chat          llm.Completer
+	backends      []Backend // "default" first; see models.go
 	vision        llm.Completer
 	stt           Transcriber
 	tts           Synthesizer
@@ -131,6 +133,7 @@ func New(cfg *config.Config, d Deps) (*App, error) {
 		httpc:        &http.Client{},
 	}
 	a.stt, a.tts = d.STT, d.TTS
+	a.initBackends(d.Models)
 	switch cfg.TTSMode {
 	case "off":
 		a.ttsMode.Store(ttsOff)
@@ -155,6 +158,11 @@ func New(cfg *config.Config, d Deps) (*App, error) {
 	for kind, c := range map[string]llm.Completer{"chat": d.Chat, "maint": d.Maint, "vision": d.Vision, "review": d.Review} {
 		if cl, ok := c.(*llm.Client); ok && cl != nil {
 			cl.OnUsage = a.tr.hook(kind)
+		}
+	}
+	for _, b := range d.Models {
+		if cl, ok := b.Chat.(*llm.Client); ok && cl != nil {
+			cl.OnUsage = a.tr.hook("chat")
 		}
 	}
 	maintModel := cfg.Maint.Model
@@ -370,6 +378,9 @@ type TurnOpts struct {
 	// and plugin notices become events, instead of going to Telegram.
 	Outbox bool
 
+	// Model names the chat backend for this turn (see models.go); empty means the conversation's own choice.
+	Model string
+
 	// Voiceover, if set, is asked once the reply is final (before the text event goes out) whether to speak it. It gets the
 	// reply and the function that delivers audio on this turn, and says whether the reply was spoken and whether the text
 	// should be treated as only a transcript.
@@ -540,7 +551,8 @@ func (a *App) respondTools(ctx context.Context, chat int64, text string, imgs []
 	if ts.voice && len(a.cfg.TTSVoices) > 1 {
 		msgs = append(msgs, llm.Text("system", a.voiceChoiceNote()))
 	}
-	tc, canTools := a.chat.(llm.ToolCompleter)
+	be := a.backendFor(chat, opts.Model)
+	tc, canTools := be.Chat.(llm.ToolCompleter)
 	if len(tools) > 0 && !canTools {
 		if len(opts.Tools) > 0 {
 			return Reply{}, errors.New("the chat backend does not support tools")
@@ -564,7 +576,7 @@ func (a *App) respondTools(ctx context.Context, chat int64, text string, imgs []
 			opts.emitTurn(TurnEvent{Kind: EvReset}) // the previous round's preview was not the final answer
 			live = &liveSink{}
 		}
-		sc, canStream := a.chat.(llm.StreamCompleter)
+		sc, canStream := be.Chat.(llm.StreamCompleter)
 		streaming := opts.Stream && canStream
 		onText := func(p string) {
 			if v := live.lt.push(p); v != "" {
@@ -581,7 +593,7 @@ func (a *App) respondTools(ctx context.Context, chat int64, text string, imgs []
 		case len(tools) > 0 && !limited: // at the cap no tools are offered, so the model can only answer
 			res, err = tc.CompleteTools(ctx, msgs, tools, a.cfg.Temperature)
 		default:
-			res.Text, err = a.chat.Complete(ctx, msgs, a.cfg.Temperature)
+			res.Text, err = be.Chat.Complete(ctx, msgs, a.cfg.Temperature)
 			res.ToolCalls = nil
 		}
 		if err != nil {

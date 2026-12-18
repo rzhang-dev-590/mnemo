@@ -107,6 +107,9 @@ func run() int {
 		Review: llm.New(cfg.Review),
 		Embed:  llm.New(cfg.Embed),
 	}
+	for _, m := range cfg.Models {
+		deps.Models = append(deps.Models, engine.Backend{Name: m.Name, Label: m.Label, Model: m.Model, Chat: llm.New(m.Endpoint)})
+	}
 	if cfg.TelegramToken != "" { // keep deps.TG a true nil interface otherwise (API-only mode)
 		deps.TG = telegram.New(cfg.TelegramToken, cfg.TGAPIBase)
 	}

@@ -49,6 +49,8 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/history", a.auth(a.apiHistory))
 	mux.HandleFunc("POST /v1/command", a.auth(a.apiCommand))
 	mux.HandleFunc("GET /v1/commands", a.auth(a.apiCommands))
+	mux.HandleFunc("GET /v1/backends", a.auth(a.apiBackends))
+	mux.HandleFunc("PUT /v1/backends", a.auth(a.apiSetBackend))
 	mux.HandleFunc("GET /v1/tasks", a.auth(a.apiTasks))
 	mux.HandleFunc("POST /v1/tasks", a.auth(a.apiTaskCreate))
 	mux.HandleFunc("PATCH /v1/tasks/{id}", a.auth(a.apiTaskUpdate))
@@ -96,7 +98,11 @@ func (a *App) apiModels(w http.ResponseWriter, r *http.Request) {
 	m := func(id string) map[string]any {
 		return map[string]any{"id": id, "object": "model", "created": 0, "owned_by": "mnemo"}
 	}
-	writeJSON(w, map[string]any{"object": "list", "data": []any{m(a.cfg.APIModel), m(a.cfg.APIModel + rawSuffix)}})
+	data := []any{m(a.cfg.APIModel), m(a.cfg.APIModel + rawSuffix)}
+	for _, b := range a.backends[1:] { // each extra backend is also a model name: mnemo with that model answering
+		data = append(data, m(b.Name))
+	}
+	writeJSON(w, map[string]any{"object": "list", "data": data})
 }
 
 type chatReq struct {
@@ -306,7 +312,7 @@ func (a *App) memoryChat(ctx context.Context, r *http.Request, req chatReq) (Rep
 	defer l.Unlock()
 	a.touch(chat)
 	defer a.touch(chat)
-	reply, err := a.RespondTools(ctx, chat, strings.TrimSpace(text), imgs, TurnOpts{Tools: req.Tools, Tail: tail})
+	reply, err := a.RespondTools(ctx, chat, strings.TrimSpace(text), imgs, TurnOpts{Tools: req.Tools, Tail: tail, Model: a.overrideFor(req.Model)})
 	if errors.Is(err, errVisionOff) {
 		return Reply{}, &httpErr{400, err.Error()}
 	}

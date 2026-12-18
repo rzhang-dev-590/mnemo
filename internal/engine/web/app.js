@@ -225,6 +225,27 @@
   }
   function resize() { box.style.height = 'auto'; box.style.height = Math.min(box.scrollHeight, window.innerHeight * 0.4) + 'px'; }
 
+  // ---- model choice: only shown when the server has more than one backend ----
+  async function loadBackends() {
+    const sel = $('modelSel');
+    try {
+      const o = await (await api('/v1/backends')).json();
+      const list = o.data || [];
+      sel.textContent = '';
+      list.forEach((b) => {
+        const op = el('option', '', b.label === b.name ? b.name : b.label + ' · ' + b.model);
+        op.value = b.name; op.selected = !!b.current; sel.appendChild(op);
+      });
+      sel.hidden = list.length < 2;
+    } catch (e) { sel.hidden = true; }
+  }
+  $('modelSel').onchange = async (ev) => {
+    const r = await tapi('/v1/backends', 'PUT', { name: ev.target.value });
+    if (!r.ok) { const o = await r.json().catch(() => ({})); say((o.error && o.error.message) || '切换失败', true); }
+    else say('这个会话现在用：' + ev.target.selectedOptions[0].textContent);
+    loadBackends();
+  };
+
   // ---- tasks (same rules as the model's task tools: the server refuses what they refuse) ----
   function tapi(path, method, body) {
     return api(path, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
@@ -290,6 +311,7 @@
     $('chatInput').value = chat;
     $('tasks').hidden = true;
     show(true);
+    loadBackends();
     try { await loadHistory(0); } catch (e) { say(e.message, true); }
     startStream();
   }

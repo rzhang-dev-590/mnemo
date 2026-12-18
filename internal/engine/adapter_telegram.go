@@ -30,6 +30,7 @@ var commandMenu = []telegram.BotCommand{
 	{Command: "balance", Description: "DeepSeek 账户余额"},
 	{Command: "plugins", Description: "查看插件工具"},
 	{Command: "visiontest", Description: "检测读图模型是否真的能读图"},
+	{Command: "model", Description: "查看或切换这个对话用的模型"},
 	{Command: "voice", Description: "语音回复：on / auto / weighted / off"},
 }
 

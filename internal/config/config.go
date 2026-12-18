@@ -29,12 +29,14 @@ type Config struct {
 	TZ            string
 	Loc           *time.Location
 
-	LLM         Endpoint
-	Maint       Endpoint
-	Vision      *Endpoint // nil when image reading is disabled
-	VisionProbe bool      // check at startup that the vision model really reads images
-	Embed       Endpoint
-	Review      Endpoint // style review (REVIEW_*); falls back to MAINT_*
+	LLM          Endpoint
+	Models       []Model // extra chat backends from models.json (see models.go); LLM is the one named DefaultModelName
+	DefaultModel string  // the backend a conversation uses until it picks another: DefaultModelName or a Models name
+	Maint        Endpoint
+	Vision       *Endpoint // nil when image reading is disabled
+	VisionProbe  bool      // check at startup that the vision model really reads images
+	Embed        Endpoint
+	Review       Endpoint // style review (REVIEW_*); falls back to MAINT_*
 
 	STT            *Endpoint // speech to text (STT_*); nil = voice messages are not understood
 	STTLanguage    string    // STT_LANGUAGE, ISO code like "zh"; empty = let the server detect
@@ -202,6 +204,12 @@ func Load(getenv func(string) string) (*Config, error) {
 	c.ConfigDir = e.str("CONFIG_DIR", c.DataDir)
 
 	c.LLM = e.endpoint("LLM", nil)
+	models, err := loadModels(modelsPath(c.ConfigDir, getenv), c.LLM, getenv)
+	if err != nil {
+		return nil, err
+	}
+	c.Models = models
+	c.DefaultModel = e.str("DEFAULT_MODEL", DefaultModelName)
 	c.Maint = e.endpoint("MAINT", &c.LLM)
 	if e.boolean("VISION_ENABLED", false) {
 		v := e.endpoint("VISION", &c.LLM)
@@ -324,6 +332,15 @@ func (c *Config) Validate() []string {
 	}
 	if c.Embed.BaseURL == "" || c.Embed.Model == "" {
 		errs = append(errs, "EMBED_BASE_URL and EMBED_MODEL are required")
+	}
+	if c.DefaultModel != DefaultModelName {
+		found := false
+		for _, m := range c.Models {
+			found = found || m.Name == c.DefaultModel
+		}
+		if !found {
+			errs = append(errs, "DEFAULT_MODEL "+c.DefaultModel+" is not in models.json")
+		}
 	}
 	if c.STT != nil && (c.STT.BaseURL == "" || c.STT.Model == "") {
 		errs = append(errs, "STT_BASE_URL and STT_MODEL are required when STT_ENABLED=true")

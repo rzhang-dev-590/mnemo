@@ -109,6 +109,7 @@ server:
 - `GET /v1/history?chat=…&before=<消息id>&limit=50`：按页取已存的对话（最新一页在前，页内从旧到新；折叠进摘要的消息也在，日志不裁剪），返回 `has_more`。
 - `POST /v1/command` `{"text":"/status","chat":"…"?}`：运行聊天命令（与 Telegram 相同：`/memory`、`/status`、`/reset` 等），以文本返回输出。
 - 语音：向 `POST /v1/files` 上传音频文件（`audio/*` 或 .ogg/.mp3/.m4a/.wav 等），服务器用 `STT_*` 转写后当作用户说的话，响应里的 `heard` 是转写结果。回复被朗读时，流里会先出现 `file` 事件（`voice:true`，用 `GET /v1/files/{id}` 取音频），随后的 `text` 事件带 `spoken:true`；`TTS_TEXT=false` 时还有 `voice_only:true`，表示文字只是语音的转写。朗读与否由 `/voice` 的模式和用户的要求决定，与 Telegram 相同。
+- `GET /v1/backends?chat=…`、`PUT /v1/backends?chat=…` `{"name":"…"}`：列出可用的对话模型、为这个会话选择模型（见「多个模型」）。
 - `GET /v1/commands`：聊天命令列表（`[{command, description}]`），客户端可据此做菜单；用 `POST /v1/command` 运行。
 - `GET /v1/tasks?chat=…&closed=1`、`POST /v1/tasks` `{"title","goal"?,"steps"?,"report_every_minutes"?}`、`PATCH /v1/tasks/{id}` `{"status"?,"note"?,"add_steps"?,"done_steps"?,"report_every_minutes"?}`：查看、创建、修改这个会话的任务。规则与模型的 `task_*` 工具相同，被拒绝的修改返回 422 和原因。网页右上角的「任务」按钮就是它的界面。
 - `POST /v1/trigger`：`chat` 填 Telegram 用户 ID 就发到 Telegram；填字符串 key（或用头/查询参数）就在该 API 会话里跑，结果和文件走上面的事件流与下载。
@@ -332,6 +333,7 @@ Any frontend (a web page, a script, a separate Telegram client) can send a messa
 - `GET /v1/history?chat=…&before=<message id>&limit=50`: the stored conversation by pages (newest page first, oldest first within a page; messages already folded into the summary are included, the log is never trimmed), with `has_more`.
 - `POST /v1/command` `{"text":"/status","chat":"…"?}`: runs a chat command (the same as in Telegram: `/memory`, `/status`, `/reset`, ...) and returns its output as text.
 - Voice: upload an audio file to `POST /v1/files` (`audio/*`, or .ogg/.mp3/.m4a/.wav ...); the server transcribes it with `STT_*` and treats it as what the user said, and `heard` in the response is the transcript. When a reply is spoken, a `file` event with `voice:true` comes first (fetch the audio with `GET /v1/files/{id}`), then the `text` event with `spoken:true`; with `TTS_TEXT=false` it also has `voice_only:true`, meaning the text is only a transcript. Whether to speak is decided by the `/voice` mode and by what the user asked, as on Telegram.
+- `GET /v1/backends?chat=…`, `PUT /v1/backends?chat=…` `{"name":"…"}`: list the chat models and choose one for the conversation (see "Several models").
 - `GET /v1/commands`: the chat commands (`[{command, description}]`) for a client menu; run one with `POST /v1/command`.
 - `GET /v1/tasks?chat=…&closed=1`, `POST /v1/tasks` `{"title","goal"?,"steps"?,"report_every_minutes"?}`, `PATCH /v1/tasks/{id}` `{"status"?,"note"?,"add_steps"?,"done_steps"?,"report_every_minutes"?}`: list, create and change the conversation's tasks. The rules are those of the model's `task_*` tools; a refused change returns 422 with the reason. The "任务" button in the web page is its UI.
 - `POST /v1/trigger`: a Telegram user ID in `chat` sends the result to Telegram; a string key (or the header / query parameter) runs it in that API conversation, with the result and files on the stream and download endpoints above.
@@ -447,3 +449,41 @@ Verified (in the development sandbox, using fake/mock servers): tool-calling rou
 
 ### License
 MIT
+
+## 多个模型
+
+`LLM_*` 是名为 `default` 的对话模型。想再接别的（Gemini、本地模型、同一服务商的另一个型号），在 `CONFIG_DIR`（默认就是数据目录）里放一个 `models.json`，或用 `MODELS_FILE` 指定路径：
+
+```json
+{"models": [
+  {"name": "gemini", "label": "Gemini Flash",
+   "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+   "api_key_env": "GEMINI_API_KEY", "model": "<模型名>",
+   "extra_body": {"reasoning_effort": "low"}},
+  {"name": "deepseek-pro", "model": "<同一服务商的另一个型号>"}
+]}
+```
+
+- 不写 `base_url` 就沿用 `LLM_BASE_URL` 和它的密钥；`extra_body` 从不继承（不同服务商接受的参数不同，`LLM_EXTRA_BODY` 里关思考的设置不会被带到 Gemini）。
+- 密钥可以直接写 `api_key`，更推荐 `api_key_env` 指向环境变量。字段写错、名字重复、环境变量没设都会在启动时报错，不会悄悄忽略。
+- 每个对话各自选择：`/model` 查看并切换（`/model <名字>`），网页顶部有下拉框，API 用 `PUT /v1/backends`；`/v1/chat/completions` 的 `model` 填名字也行。选择会被记住。`DEFAULT_MODEL` 指定新对话默认用哪个。
+- 只切换对话模型。记忆整理（`MAINT_*`）、读图、嵌入、语音各自的后端不变，所以换模型不会改变记忆的写法和检索。
+
+## Several models
+
+`LLM_*` is the chat model named `default`. To add others (Gemini, a local model, another model at the same provider), put a `models.json` in `CONFIG_DIR` (the data directory by default), or point `MODELS_FILE` at it:
+
+```json
+{"models": [
+  {"name": "gemini", "label": "Gemini Flash",
+   "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+   "api_key_env": "GEMINI_API_KEY", "model": "<model id>",
+   "extra_body": {"reasoning_effort": "low"}},
+  {"name": "deepseek-pro", "model": "<another model at the same provider>"}
+]}
+```
+
+- Without `base_url` an entry reuses `LLM_BASE_URL` and its key; `extra_body` is never inherited (providers accept different parameters, so the "thinking off" setting in `LLM_EXTRA_BODY` does not leak to Gemini).
+- The key can be written as `api_key`; `api_key_env`, naming an environment variable, is better. A misspelt field, a duplicate name or an unset variable stops the start with a message instead of being ignored.
+- Each conversation chooses its own: `/model` lists and switches (`/model <name>`), the web page has a drop-down in the header, the API has `PUT /v1/backends`, and `model` in `/v1/chat/completions` may be a name. The choice is remembered. `DEFAULT_MODEL` sets what new conversations use.
+- Only the conversation model switches. Memory maintenance (`MAINT_*`), vision, embeddings and speech keep their backends, so changing the model does not change how memories are written or searched.
