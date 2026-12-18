@@ -94,7 +94,16 @@ func (c *Client) streamOnce(ctx context.Context, msgs []Message, tools json.RawM
 	}
 
 	var text, reasoning strings.Builder
-	type callAcc struct{ id, typ, name, args strings.Builder }
+	// Tool-call fragments are merged generically: fields this client does not know about (Gemini's thought signature
+	// under extra_content, for one) must go back to the backend unchanged with the next request.
+	type callAcc struct {
+		extra map[string]json.RawMessage // everything but index, id, type, function
+		id    strings.Builder
+		typ   strings.Builder
+		name  strings.Builder
+		args  strings.Builder
+		fx    map[string]json.RawMessage // unknown keys of "function"
+	}
 	var calls []*callAcc
 	var usage Usage
 	done := false
@@ -113,17 +122,9 @@ func (c *Client) streamOnce(ctx context.Context, msgs []Message, tools json.RawM
 		var ch struct {
 			Choices []struct {
 				Delta struct {
-					Content          string `json:"content"`
-					ReasoningContent string `json:"reasoning_content"`
-					ToolCalls        []struct {
-						Index    int    `json:"index"`
-						ID       string `json:"id"`
-						Type     string `json:"type"`
-						Function struct {
-							Name      string `json:"name"`
-							Arguments string `json:"arguments"`
-						} `json:"function"`
-					} `json:"tool_calls"`
+					Content          string            `json:"content"`
+					ReasoningContent string            `json:"reasoning_content"`
+					ToolCalls        []json.RawMessage `json:"tool_calls"`
 				} `json:"delta"`
 			} `json:"choices"`
 			Usage *usageWire `json:"usage"`
@@ -141,19 +142,64 @@ func (c *Client) streamOnce(ctx context.Context, msgs []Message, tools json.RawM
 				text.WriteString(d.Content)
 				onText(d.Content)
 			}
-			for _, tc := range d.ToolCalls {
-				for len(calls) <= tc.Index {
-					calls = append(calls, &callAcc{})
+			for _, raw := range d.ToolCalls {
+				var frag map[string]json.RawMessage
+				if json.Unmarshal(raw, &frag) != nil {
+					return Result{}, Usage{}, errors.New("malformed tool call fragment")
 				}
-				a := calls[tc.Index]
-				if tc.ID != "" {
-					a.id.WriteString(tc.ID)
+				// Which call is this? By "index" when the backend sends one; otherwise a fragment with an id starts a
+				// new call and one without continues the last.
+				idx := -1
+				if v, ok := frag["index"]; ok {
+					var n int
+					if json.Unmarshal(v, &n) == nil && n >= 0 && n < 128 {
+						idx = n
+					}
 				}
-				if tc.Type != "" {
-					a.typ.WriteString(tc.Type)
+				var id string
+				json.Unmarshal(frag["id"], &id)
+				if idx < 0 {
+					if id != "" || len(calls) == 0 {
+						idx = len(calls)
+					} else {
+						idx = len(calls) - 1
+					}
 				}
-				a.name.WriteString(tc.Function.Name)
-				a.args.WriteString(tc.Function.Arguments)
+				for len(calls) <= idx {
+					calls = append(calls, &callAcc{extra: map[string]json.RawMessage{}, fx: map[string]json.RawMessage{}})
+				}
+				a := calls[idx]
+				for k, v := range frag {
+					switch k {
+					case "index":
+					case "id":
+						a.id.WriteString(id)
+					case "type":
+						var t string
+						json.Unmarshal(v, &t)
+						a.typ.WriteString(t)
+					case "function":
+						var fn map[string]json.RawMessage
+						if json.Unmarshal(v, &fn) != nil {
+							continue
+						}
+						for fk, fv := range fn {
+							var str string
+							switch fk {
+							case "name":
+								json.Unmarshal(fv, &str)
+								a.name.WriteString(str)
+							case "arguments":
+								json.Unmarshal(fv, &str)
+								a.args.WriteString(str)
+							default:
+								a.fx[fk] = fv
+							}
+						}
+					default:
+						a.extra[k] = v
+					}
+				}
 			}
 		}
 	}
@@ -165,22 +211,21 @@ func (c *Client) streamOnce(ctx context.Context, msgs []Message, tools json.RawM
 	}
 	r := Result{Text: textutil.StripThink(text.String()), Reasoning: reasoning.String()}
 	if len(calls) > 0 {
-		type fn struct {
-			Name      string `json:"name"`
-			Arguments string `json:"arguments"`
-		}
-		type call struct {
-			ID       string `json:"id"`
-			Type     string `json:"type"`
-			Function fn     `json:"function"`
-		}
-		out := make([]call, 0, len(calls))
+		out := make([]map[string]any, 0, len(calls))
 		for _, a := range calls {
 			typ := a.typ.String()
 			if typ == "" {
 				typ = "function"
 			}
-			out = append(out, call{ID: a.id.String(), Type: typ, Function: fn{Name: a.name.String(), Arguments: a.args.String()}})
+			fn := map[string]any{"name": a.name.String(), "arguments": a.args.String()}
+			for k, v := range a.fx {
+				fn[k] = v
+			}
+			call := map[string]any{"id": a.id.String(), "type": typ, "function": fn}
+			for k, v := range a.extra {
+				call[k] = v
+			}
+			out = append(out, call)
 		}
 		r.ToolCalls, _ = json.Marshal(out)
 	}

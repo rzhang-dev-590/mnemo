@@ -111,3 +111,32 @@ func TestCompleteStreamFallsBackOnNonSSEAnswer(t *testing.T) {
 		t.Fatalf("%+v %v", r, err)
 	}
 }
+
+func TestStreamedToolCallsKeepUnknownFieldsAndTolerateMissingIndex(t *testing.T) {
+	c, stop := newStreamClient(func(w http.ResponseWriter, r *http.Request) {
+		sse(w,
+			// no "index" at all, whole call in one fragment, with a vendor field that must survive (thought signature)
+			`{"choices":[{"delta":{"tool_calls":[{"id":"g1","type":"function","extra_content":{"google":{"thought_signature":"SIG=="}},"function":{"name":"task_list","arguments":"{}"}}]}}]}`,
+			// a second call arrives in pieces, still without index: the id starts it, the next fragment continues it
+			`{"choices":[{"delta":{"tool_calls":[{"id":"g2","function":{"name":"web_search","arguments":"{\"query\":"}}]}}]}`,
+			`{"choices":[{"delta":{"tool_calls":[{"function":{"arguments":"\"x\"}"}}]}}]}`,
+			`[DONE]`)
+	})
+	defer stop()
+	r, err := c.CompleteStream(context.Background(), nil, json.RawMessage(`[{}]`), 0, func(string) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls []map[string]any
+	if err := json.Unmarshal(r.ToolCalls, &calls); err != nil || len(calls) != 2 {
+		t.Fatalf("%s %v", r.ToolCalls, err)
+	}
+	sig := calls[0]["extra_content"].(map[string]any)["google"].(map[string]any)["thought_signature"]
+	if sig != "SIG==" || calls[0]["id"] != "g1" || calls[0]["function"].(map[string]any)["name"] != "task_list" {
+		t.Fatalf("call 0: %v", calls[0])
+	}
+	f1 := calls[1]["function"].(map[string]any)
+	if calls[1]["id"] != "g2" || f1["name"] != "web_search" || f1["arguments"] != `{"query":"x"}` {
+		t.Fatalf("call 1: %v", calls[1])
+	}
+}
