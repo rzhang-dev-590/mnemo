@@ -89,3 +89,50 @@ func TestCommandRunsAndReturnsItsOutput(t *testing.T) {
 		t.Fatal("commands are not conversation")
 	}
 }
+
+func TestTaskAPICreateListUpdateAndTheRulesStillHold(t *testing.T) {
+	_, srv, _ := newToolApp(t, &testutil.Chat{Replies: []string{"好"}}, nil, nil)
+	code, out := apiDo(t, srv, "POST", "/v1/tasks?chat=alice", "secret", `{"title":"整理资料","steps":["收集","归档"],"report_every_minutes":30}`)
+	if code != 201 || out["title"] != "整理资料" {
+		t.Fatalf("%d %v", code, out)
+	}
+	id := strconvID(out["id"])
+	if code, _ = apiDo(t, srv, "POST", "/v1/tasks?chat=alice", "secret", `{"title":""}`); code != 422 {
+		t.Fatalf("empty title -> %d", code)
+	}
+	if code, _ = apiDo(t, srv, "POST", "/v1/tasks", "secret", `not json`); code != 400 {
+		t.Fatalf("bad body -> %d", code)
+	}
+
+	// listed for alice, not for the default chat
+	code, out = apiDo(t, srv, "GET", "/v1/tasks?chat=alice", "secret", "")
+	if list, _ := out["data"].([]any); code != 200 || len(list) != 1 {
+		t.Fatalf("%d %v", code, out)
+	}
+	if _, out = apiDo(t, srv, "GET", "/v1/tasks", "secret", ""); len(out["data"].([]any)) != 0 {
+		t.Fatalf("other conversation sees it: %v", out)
+	}
+	if code, _ = apiDo(t, srv, "PATCH", "/v1/tasks/"+id, "secret", `{"note":"x"}`); code != 404 {
+		t.Fatalf("other conversation can change it -> %d", code)
+	}
+
+	// the done-with-open-steps rule is the manager's, so the API cannot bypass it
+	if code, out = apiDo(t, srv, "PATCH", "/v1/tasks/"+id+"?chat=alice", "secret", `{"status":"done"}`); code != 422 || out["error"] == nil {
+		t.Fatalf("done with open steps -> %d %v", code, out)
+	}
+	if code, out = apiDo(t, srv, "PATCH", "/v1/tasks/"+id+"?chat=alice", "secret", `{"done_steps":[1,2],"status":"done","note":"完成"}`); code != 200 || out["status"] != "done" {
+		t.Fatalf("%d %v", code, out)
+	}
+	if _, out = apiDo(t, srv, "GET", "/v1/tasks?chat=alice", "secret", ""); len(out["data"].([]any)) != 0 {
+		t.Fatalf("closed task listed by default: %v", out)
+	}
+	if _, out = apiDo(t, srv, "GET", "/v1/tasks?chat=alice&closed=1", "secret", ""); len(out["data"].([]any)) != 1 {
+		t.Fatalf("closed=1: %v", out)
+	}
+	if code, _ = apiDo(t, srv, "PATCH", "/v1/tasks/abc", "secret", `{}`); code != 400 {
+		t.Fatalf("bad id -> %d", code)
+	}
+	if code, _ = apiDo(t, srv, "GET", "/v1/tasks", "", ""); code != 401 {
+		t.Fatalf("unauthenticated -> %d", code)
+	}
+}

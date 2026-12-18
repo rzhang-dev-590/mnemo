@@ -23,8 +23,14 @@
     <span id="status" class="dot off" title="事件流"></span>
     <span class="grow"></span>
     <label>会话 <input id="chatInput" placeholder="默认" size="10" autocomplete="off"></label>
+    <button id="tasksBtn" type="button" title="这个会话里的任务">任务</button>
     <button id="logout" type="button" title="清除保存的密钥">退出</button>
   </header>
+  <section id="tasks" hidden>
+    <div class="tasksHead"><strong>任务</strong><label><input id="closedBox" type="checkbox"> 含已结束</label></div>
+    <div id="taskList"></div>
+    <form id="taskForm"><input id="taskTitle" placeholder="新任务（也可以直接让它自己登记）" autocomplete="off"><button type="submit">添加</button></form>
+  </section>
   <main id="log" aria-live="polite"></main>
   <footer>
     <input id="fileInput" type="file" hidden>

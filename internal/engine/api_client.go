@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+
+	"mnemo/internal/store"
 )
 
 // GET /v1/history?chat=<key>&before=<message id>&limit=50
@@ -65,4 +67,63 @@ func (a *App) apiCommand(w http.ResponseWriter, r *http.Request) {
 	var out []string
 	a.runCommand(r.Context(), chat, text, func(s string) { out = append(out, s) })
 	writeJSON(w, map[string]any{"text": strings.Join(out, "\n\n")})
+}
+
+// GET /v1/tasks?chat=<key>&closed=1   list a conversation's tasks (open and blocked ones; all with closed=1)
+// POST /v1/tasks                       {"title","goal"?,"steps"?,"report_every_minutes"?}: create one
+// PATCH /v1/tasks/{id}                 {"status"?,"note"?,"add_steps"?,"done_steps"?,"report_every_minutes"?}: change one
+//
+// The same rules as for the model's task_* tools apply: they are enforced by the task manager, so a refused change
+// comes back as 422 with the reason.
+func (a *App) apiTasks(w http.ResponseWriter, r *http.Request) {
+	chat := a.chatKey(r, "")
+	list := a.tasks.List(chat, r.URL.Query().Get("closed") == "1")
+	if list == nil {
+		list = []store.Task{}
+	}
+	writeJSON(w, map[string]any{"data": list})
+}
+
+func (a *App) apiTaskCreate(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Title string   `json:"title"`
+		Goal  string   `json:"goal"`
+		Steps []string `json:"steps"`
+		Every int      `json:"report_every_minutes"`
+		Chat  string   `json:"chat"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil {
+		apiError(w, 400, `body must be {"title": "...", "steps": ["..."]}`)
+		return
+	}
+	t, err := a.tasks.Create(a.chatKey(r, req.Chat), req.Title, req.Goal, req.Steps, req.Every)
+	if err != nil {
+		apiError(w, 422, err.Error())
+		return
+	}
+	writeJSON2(w, 201, t)
+}
+
+func (a *App) apiTaskUpdate(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		apiError(w, 400, "task id must be a number")
+		return
+	}
+	var u store.TaskUpdate
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&u); err != nil {
+		apiError(w, 400, "body must be a JSON object of changes")
+		return
+	}
+	chat := a.chatKey(r, "")
+	if _, ok := a.tasks.Get(chat, id); !ok {
+		apiError(w, 404, "no such task in this conversation")
+		return
+	}
+	t, err := a.tasks.Update(chat, id, u)
+	if err != nil {
+		apiError(w, 422, err.Error())
+		return
+	}
+	writeJSON(w, t)
 }

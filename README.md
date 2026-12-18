@@ -108,6 +108,7 @@ server:
 - `POST /v1/files`（multipart，`file` 字段，可带 `text`）：上传文件；图片走读图模型，其他文件交给声明了文件处理的插件。`GET /v1/files/{id}`：下载工具生成的文件（内存保存，最多 64 个、200 MB、24 小时）。
 - `GET /v1/history?chat=…&before=<消息id>&limit=50`：按页取已存的对话（最新一页在前，页内从旧到新；折叠进摘要的消息也在，日志不裁剪），返回 `has_more`。
 - `POST /v1/command` `{"text":"/status","chat":"…"?}`：运行聊天命令（与 Telegram 相同：`/memory`、`/status`、`/reset` 等），以文本返回输出。
+- `GET /v1/tasks?chat=…&closed=1`、`POST /v1/tasks` `{"title","goal"?,"steps"?,"report_every_minutes"?}`、`PATCH /v1/tasks/{id}` `{"status"?,"note"?,"add_steps"?,"done_steps"?,"report_every_minutes"?}`：查看、创建、修改这个会话的任务。规则与模型的 `task_*` 工具相同，被拒绝的修改返回 422 和原因。网页右上角的「任务」按钮就是它的界面。
 - `POST /v1/trigger`：`chat` 填 Telegram 用户 ID 就发到 Telegram；填字符串 key（或用头/查询参数）就在该 API 会话里跑，结果和文件走上面的事件流与下载。
 - `/v1/chat/completions` 返回真实的 `usage`（含缓存命中/未命中与推理 token）。
 - 工具调用的完整记录（参数、结果、每轮如何结束）写在数据目录的 `toolcalls.jsonl`，提示词里只留简短的“执行记录”。
@@ -328,6 +329,7 @@ Any frontend (a web page, a script, a separate Telegram client) can send a messa
 - `POST /v1/files` (multipart, field `file`, optional `text`): upload a file; images go to the vision model, other files to a plugin that declares a file handler. `GET /v1/files/{id}` downloads a file a tool produced (kept in memory: at most 64 files, 200 MB, 24 hours).
 - `GET /v1/history?chat=…&before=<message id>&limit=50`: the stored conversation by pages (newest page first, oldest first within a page; messages already folded into the summary are included, the log is never trimmed), with `has_more`.
 - `POST /v1/command` `{"text":"/status","chat":"…"?}`: runs a chat command (the same as in Telegram: `/memory`, `/status`, `/reset`, ...) and returns its output as text.
+- `GET /v1/tasks?chat=…&closed=1`, `POST /v1/tasks` `{"title","goal"?,"steps"?,"report_every_minutes"?}`, `PATCH /v1/tasks/{id}` `{"status"?,"note"?,"add_steps"?,"done_steps"?,"report_every_minutes"?}`: list, create and change the conversation's tasks. The rules are those of the model's `task_*` tools; a refused change returns 422 with the reason. The "任务" button in the web page is its UI.
 - `POST /v1/trigger`: a Telegram user ID in `chat` sends the result to Telegram; a string key (or the header / query parameter) runs it in that API conversation, with the result and files on the stream and download endpoints above.
 - `/v1/chat/completions` returns real `usage` (including cache hit/miss and reasoning tokens).
 - Every tool call in full (arguments, results, how each turn ended) is appended to `toolcalls.jsonl` in the data directory; the prompt only carries a short progress record.

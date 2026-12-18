@@ -115,6 +115,7 @@
         if (t) {
           t.sum.textContent = '🔧 ' + t.name + ' · ' + ((e.elapsed_ms || 0) / 1000).toFixed(1) + 's';
           t.pre.textContent += '\n→ ' + e.text;
+          if (t.name.indexOf('task_') === 0) loadTasks();
         }
         break;
       }
@@ -211,12 +212,70 @@
   }
   function resize() { box.style.height = 'auto'; box.style.height = Math.min(box.scrollHeight, window.innerHeight * 0.4) + 'px'; }
 
+  // ---- tasks (same rules as the model's task tools: the server refuses what they refuse) ----
+  function tapi(path, method, body) {
+    return api(path, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  }
+  async function patchTask(id, body) {
+    const r = await tapi('/v1/tasks/' + id, 'PATCH', body);
+    if (!r.ok) { const o = await r.json().catch(() => ({})); say((o.error && o.error.message) || '任务操作失败（' + r.status + '）', true); }
+    loadTasks();
+  }
+  function taskNode(t) {
+    const n = el('div', 'task');
+    const head = el('div', 'ttl');
+    head.append(el('strong', '', '#' + t.id + ' ' + t.title), el('span', 'st ' + t.status, t.status));
+    if (t.status === 'open' || t.status === 'blocked') {
+      const c = el('button', '', '取消'); c.onclick = () => patchTask(t.id, { status: 'cancelled' }); head.append(c);
+    } else {
+      const c = el('button', '', '重开'); c.onclick = () => patchTask(t.id, { status: 'open' }); head.append(c);
+    }
+    n.appendChild(head);
+    if (t.goal) n.appendChild(el('div', 'note', t.goal));
+    const ul = el('ul');
+    (t.steps || []).forEach((s, i) => {
+      const li = el('li', s.done ? 'done' : '');
+      const cb = el('input'); cb.type = 'checkbox'; cb.checked = s.done; cb.disabled = s.done;
+      cb.onchange = () => patchTask(t.id, { done_steps: [i + 1] });
+      li.append(cb, document.createTextNode(' '), el('span', '', s.text));
+      ul.appendChild(li);
+    });
+    n.appendChild(ul);
+    const notes = t.notes || [];
+    if (notes.length) n.appendChild(el('div', 'note', notes[notes.length - 1].text));
+    return n;
+  }
+  async function loadTasks() {
+    if ($('tasks').hidden) return;
+    try {
+      const r = await api('/v1/tasks' + ($('closedBox').checked ? '?closed=1' : ''));
+      const o = await r.json();
+      const holder = $('taskList'); holder.textContent = '';
+      const list = o.data || [];
+      if (!list.length) holder.appendChild(el('div', 'sys', '没有任务'));
+      list.forEach((t) => holder.appendChild(taskNode(t)));
+    } catch (e) { /* the page already shows connection problems */ }
+  }
+  $('tasksBtn').onclick = () => { $('tasks').hidden = !$('tasks').hidden; loadTasks(); };
+  $('closedBox').onchange = loadTasks;
+  $('taskForm').onsubmit = async (ev) => {
+    ev.preventDefault();
+    const title = $('taskTitle').value.trim();
+    if (!title) return;
+    const r = await tapi('/v1/tasks', 'POST', { title });
+    if (!r.ok) { const o = await r.json().catch(() => ({})); say((o.error && o.error.message) || '创建失败', true); return; }
+    $('taskTitle').value = '';
+    loadTasks();
+  };
+  setInterval(loadTasks, 20000);
+
   // ---- start / stop --------------------------------------------------------
   function show(loggedIn) { $('login').hidden = loggedIn; $('app').hidden = !loggedIn; }
   function logout() { gen++; if (abort) abort.abort(); key = ''; store.set('mnemo.key', ''); show(false); }
   async function open() {
     log.textContent = ''; tools.clear(); live = null; oldest = 0;
     $('chatInput').value = chat;
+    $('tasks').hidden = true;
     show(true);
     try { await loadHistory(0); } catch (e) { say(e.message, true); }
     startStream();

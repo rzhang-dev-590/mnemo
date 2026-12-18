@@ -29,4 +29,17 @@ input { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid v
 button { font: inherit; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bot); color: var(--fg); cursor: pointer; }
 button#send, #loginForm button { background: var(--acc); color: #fff; border-color: var(--acc); }
 a.file { color: var(--acc); cursor: pointer; text-decoration: underline; }
+#tasks { border-bottom: 1px solid var(--line); padding: 8px 12px; max-height: 40vh; overflow-y: auto; }
+.tasksHead { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.task { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin: 6px 0; background: var(--bot); }
+.task .ttl { display: flex; gap: 8px; align-items: center; }
+.task .st { font-size: 12px; color: var(--mute); border: 1px solid var(--line); border-radius: 10px; padding: 0 6px; }
+.task .st.done { color: #16a34a; }
+.task .st.blocked { color: var(--err); }
+.task ul { margin: 4px 0; padding-left: 0; list-style: none; }
+.task li { font-size: 14px; }
+.task li.done span { text-decoration: line-through; color: var(--mute); }
+.task .note { font-size: 13px; color: var(--mute); white-space: pre-wrap; overflow-wrap: anywhere; }
+#taskForm { display: flex; gap: 8px; margin-top: 6px; }
+#taskForm input { flex: 1; }
 .err { color: var(--err); }
