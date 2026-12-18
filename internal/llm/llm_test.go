@@ -224,3 +224,22 @@ func TestSystemPositionErrorSurvivesTruncatedBody(t *testing.T) {
 		t.Fatal("truncated body not recognised")
 	}
 }
+
+func TestUsageSinkSumsEveryCompletionOfAContext(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"choices":[{"message":{"content":"hi"}}],"usage":{"prompt_tokens":100,"completion_tokens":5,"prompt_cache_hit_tokens":60,"prompt_cache_miss_tokens":40}}`))
+	}))
+	defer srv.Close()
+	c := New(config.Endpoint{BaseURL: srv.URL, Model: "m", Timeout: time.Second})
+	ctx, sink := WithUsageSink(context.Background())
+	for range 2 {
+		if _, err := c.Complete(ctx, []Message{Text("user", "x")}, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.Complete(context.Background(), []Message{Text("user", "x")}, 0) // another context is not counted
+	u, n := sink.Total()
+	if n != 2 || u != (Usage{Hit: 120, Miss: 80, Out: 10}) || u.Prompt() != 200 {
+		t.Fatalf("%+v n=%d", u, n)
+	}
+}

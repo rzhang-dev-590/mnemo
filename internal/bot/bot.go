@@ -373,6 +373,7 @@ type Reply struct {
 	VoiceSent bool      // she already sent a voice message herself (send_voice) this turn
 	VoiceLean int       // +1 / -1: she asked for voice / text with a leading [[语音]] / [[文字]] (a nudge for TTS_MODE=weighted)
 	VoiceName string    // the voice she picked with a leading [[声:name]] (empty = default)
+	Usage     llm.Usage // tokens spent by the model calls of this turn
 }
 
 func (a *App) describeImages(ctx context.Context, imgs []Image) (string, error) {
@@ -425,7 +426,9 @@ func (a *App) RespondTools(ctx context.Context, chat int64, text string, imgs []
 		}
 	}
 	tr := &turnTrace{}
+	ctx, sink := llm.WithUsageSink(ctx)
 	r, err := a.respondTools(ctx, chat, text, imgs, opts, tr)
+	r.Usage, _ = sink.Total()
 	a.finishTrace(chat, tr, err)
 	return r, err
 }

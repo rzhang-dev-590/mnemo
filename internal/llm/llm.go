@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -37,6 +38,42 @@ type Message struct {
 type Usage struct {
 	Hit, Miss, Out, Reasoning int
 }
+
+// UsageSink adds up the usage of every completion made with a context that carries it, so one turn (several model
+// calls) can report what it cost. It is safe for concurrent use.
+type UsageSink struct {
+	mu sync.Mutex
+	u  Usage
+	n  int
+}
+
+type sinkKey struct{}
+
+// WithUsageSink returns a context whose completions are counted in the returned sink.
+func WithUsageSink(ctx context.Context) (context.Context, *UsageSink) {
+	s := &UsageSink{}
+	return context.WithValue(ctx, sinkKey{}, s), s
+}
+
+func (s *UsageSink) add(u Usage) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.u.Hit += u.Hit
+	s.u.Miss += u.Miss
+	s.u.Out += u.Out
+	s.u.Reasoning += u.Reasoning
+	s.n++
+}
+
+// Total returns the summed usage and the number of completions.
+func (s *UsageSink) Total() (Usage, int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.u, s.n
+}
+
+// Prompt is the number of input tokens (cache hits and misses).
+func (u Usage) Prompt() int { return u.Hit + u.Miss }
 
 // Result is a completion that may ask for tool calls instead of (or besides) text.
 type Result struct {
@@ -203,7 +240,7 @@ func (c *Client) chat(ctx context.Context, msgs []Message, tools json.RawMessage
 	if len(resp.Choices) == 0 {
 		return Result{}, errors.New("chat endpoint returned no choices")
 	}
-	if c.OnUsage != nil {
+	{
 		u := resp.Usage
 		hit := u.PromptDetails.Cached
 		if u.CacheHit != nil {
@@ -213,7 +250,13 @@ func (c *Client) chat(ctx context.Context, msgs []Message, tools json.RawMessage
 		if u.CacheMiss != nil {
 			miss = *u.CacheMiss
 		}
-		c.OnUsage(Usage{Hit: hit, Miss: miss, Out: u.CompletionTokens, Reasoning: u.CompletionDetails.Reasoning})
+		us := Usage{Hit: hit, Miss: miss, Out: u.CompletionTokens, Reasoning: u.CompletionDetails.Reasoning}
+		if c.OnUsage != nil {
+			c.OnUsage(us)
+		}
+		if sink, ok := ctx.Value(sinkKey{}).(*UsageSink); ok {
+			sink.add(us)
+		}
 	}
 	m := resp.Choices[0].Message
 	r := Result{Text: textutil.StripThink(m.Content), Reasoning: m.ReasoningContent}

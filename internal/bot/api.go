@@ -309,7 +309,9 @@ func (a *App) memoryChat(ctx context.Context, r *http.Request, req chatReq) (Rep
 
 // rawChat forwards the client's own messages to the chat backend: no memory, no persona, nothing stored.
 // Useful for frontends' auxiliary requests (titles, tags) so they do not pollute memory.
-func (a *App) rawChat(ctx context.Context, req chatReq, temp float64) (Reply, error) {
+func (a *App) rawChat(ctx context.Context, req chatReq, temp float64) (rep Reply, err error) {
+	ctx, sink := llm.WithUsageSink(ctx)
+	defer func() { rep.Usage, _ = sink.Total() }()
 	var msgs []llm.Message
 	for _, rm := range req.Messages {
 		var m llm.Message
@@ -359,7 +361,7 @@ func (a *App) writeCompletion(w http.ResponseWriter, req chatReq, rep Reply) {
 		writeJSON(w, map[string]any{
 			"id": id, "object": "chat.completion", "created": created, "model": req.Model,
 			"choices": []any{map[string]any{"index": 0, "finish_reason": finish, "message": msg}},
-			"usage":   map[string]any{"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+			"usage":   usageJSON(rep.Usage),
 		})
 		return
 	}
@@ -367,10 +369,14 @@ func (a *App) writeCompletion(w http.ResponseWriter, req chatReq, rep Reply) {
 	w.Header().Set("Cache-Control", "no-cache")
 	fl, _ := w.(http.Flusher)
 	chunk := func(delta map[string]any, fin any) {
-		b, _ := json.Marshal(map[string]any{
+		m := map[string]any{
 			"id": id, "object": "chat.completion.chunk", "created": created, "model": req.Model,
 			"choices": []any{map[string]any{"index": 0, "delta": delta, "finish_reason": fin}},
-		})
+		}
+		if fin != nil { // the closing chunk carries the usage, as DeepSeek does
+			m["usage"] = usageJSON(rep.Usage)
+		}
+		b, _ := json.Marshal(m)
 		fmt.Fprintf(w, "data: %s\n\n", b)
 		if fl != nil {
 			fl.Flush()
@@ -434,4 +440,16 @@ func (a *App) apiMemoryDelete(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeJSON(w, map[string]any{"deleted": id})
 	}
+}
+
+// usageJSON is the OpenAI-style usage object; the cache split is added the way DeepSeek reports it.
+func usageJSON(u llm.Usage) map[string]any {
+	m := map[string]any{"prompt_tokens": u.Prompt(), "completion_tokens": u.Out, "total_tokens": u.Prompt() + u.Out}
+	if u.Hit > 0 || u.Miss > 0 {
+		m["prompt_cache_hit_tokens"], m["prompt_cache_miss_tokens"] = u.Hit, u.Miss
+	}
+	if u.Reasoning > 0 {
+		m["completion_tokens_details"] = map[string]any{"reasoning_tokens": u.Reasoning}
+	}
+	return m
 }
