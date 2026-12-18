@@ -24,7 +24,7 @@ var builtinNames = map[string]bool{"web_search": true, "web_fetch": true, "send_
 
 func (a *App) isBuiltin(name string) bool {
 	if name == "send_voice" {
-		return a.voiceReady()
+		return a.tts != nil // it is only offered where the turn can deliver audio (see respondTools)
 	}
 	if taskTools[name] {
 		return a.cfg.TasksEnabled
@@ -75,7 +75,7 @@ func (a *App) voiceToolDef() json.RawMessage {
 // runSendVoice synthesizes and sends one voice message right now. The result tells the model whether it worked, so it
 // can fall back to text when it did not.
 func (a *App) runSendVoice(ctx context.Context, c toolCall, ts *turnState) string {
-	if !ts.voice || !a.voiceReady() {
+	if !ts.voice {
 		return "当前渠道不能发送语音，请用文字回复"
 	}
 	var args struct {
@@ -99,7 +99,7 @@ func (a *App) runSendVoice(ctx context.Context, c toolCall, ts *turnState) strin
 			voice = ""
 		}
 	}
-	if !a.speak(ctx, ts.chat, text, voice) {
+	if !a.speakVia(ctx, ts.chat, text, voice, ts.voiceSender(a)) {
 		return "语音没发出去（合成或发送失败），请改用文字回复"
 	}
 	ts.spoken = append(ts.spoken, text)

@@ -127,3 +127,16 @@ func (a *App) apiTaskUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, t)
 }
+
+// GET /v1/commands: the chat commands a client can offer as a menu (POST /v1/command runs one).
+func (a *App) apiCommands(w http.ResponseWriter, r *http.Request) {
+	type cmd struct {
+		Command     string `json:"command"`
+		Description string `json:"description"`
+	}
+	list := make([]cmd, 0, len(commandMenu))
+	for _, c := range commandMenu {
+		list = append(list, cmd{c.Command, c.Description})
+	}
+	writeJSON(w, map[string]any{"data": list})
+}

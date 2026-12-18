@@ -265,13 +265,14 @@ func (a *App) pluginStatus() string {
 
 // turnState is what a tool call needs to know about the turn it runs in, and where its files go.
 type turnState struct {
-	chat    int64
-	deliver bool // the frontend can send files (Telegram with a file-capable messenger, or an API client via the outbox)
-	outbox  bool // the turn belongs to an API client: files go to the outbox, notices become events
-	files   []OutFile
-	voice   bool         // send_voice is offered and can deliver (Telegram with TTS configured)
-	spoken  []string     // texts already sent as voice messages by send_voice this turn
-	notify  func(string) // sends a message to the user right now (nil: no side channel, e.g. the OpenAI-compatible API)
+	chat      int64
+	deliver   bool // the frontend can send files (Telegram with a file-capable messenger, or an API client via the outbox)
+	outbox    bool // the turn belongs to an API client: files go to the outbox, notices become events
+	files     []OutFile
+	voice     bool                                                      // send_voice is offered and can deliver (Telegram with TTS configured)
+	spoken    []string                                                  // texts already sent as voice messages by send_voice this turn
+	sendVoice func(ctx context.Context, name string, data []byte) error // where audio goes on this turn (nil: the channel)
+	notify    func(string)                                              // sends a message to the user right now (nil: no side channel, e.g. the OpenAI-compatible API)
 }
 
 func (a *App) canSendFiles() bool {
@@ -399,4 +400,17 @@ func safeFileName(n string) string {
 		n = string(r[:100])
 	}
 	return n
+}
+
+// voiceSender is where this turn's audio goes: the API outbox, or the channel's voice messages.
+func (ts *turnState) voiceSender(a *App) voiceFn {
+	if ts.sendVoice != nil {
+		return ts.sendVoice
+	}
+	vs, ok := a.channel().(VoiceSender)
+	if !ok {
+		return nil
+	}
+	chat := ts.chat
+	return func(ctx context.Context, name string, data []byte) error { return vs.SendVoice(ctx, chat, name, data) }
 }

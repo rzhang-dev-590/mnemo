@@ -23,18 +23,21 @@ const (
 // TurnEvent is one step of a turn. Events are produced by the engine from what really happened, never from what the
 // model says happened, and they are not stored in the conversation history.
 type TurnEvent struct {
-	Seq     int64         `json:"seq"` // per conversation, assigned by the hub; use it as SSE Last-Event-ID
-	Chat    int64         `json:"-"`   // set by the hub; clients address conversations by their own key
-	Kind    TurnEventKind `json:"kind"`
-	CallID  string        `json:"call_id,omitempty"`    // tool_call / tool_result: the model's call id
-	Name    string        `json:"name,omitempty"`       // tool name, or the file name for EvFile
-	Args    string        `json:"args,omitempty"`       // tool_call: the raw JSON arguments
-	Text    string        `json:"text,omitempty"`       // tool_result: preview of the result; text, user, error: the content
-	Mime    string        `json:"mime,omitempty"`       // file
-	FileID  string        `json:"file_id,omitempty"`    // file: download it with GET /v1/files/{file_id}
-	Size    int           `json:"size,omitempty"`       // file: bytes
-	Elapsed time.Duration `json:"-"`                    // tool_result
-	Millis  int64         `json:"elapsed_ms,omitempty"` // Elapsed in milliseconds, filled in on emit
+	Seq       int64         `json:"seq"` // per conversation, assigned by the hub; use it as SSE Last-Event-ID
+	Chat      int64         `json:"-"`   // set by the hub; clients address conversations by their own key
+	Kind      TurnEventKind `json:"kind"`
+	CallID    string        `json:"call_id,omitempty"`    // tool_call / tool_result: the model's call id
+	Name      string        `json:"name,omitempty"`       // tool name, or the file name for EvFile
+	Args      string        `json:"args,omitempty"`       // tool_call: the raw JSON arguments
+	Text      string        `json:"text,omitempty"`       // tool_result: preview of the result; text, user, error: the content
+	Mime      string        `json:"mime,omitempty"`       // file
+	FileID    string        `json:"file_id,omitempty"`    // file: download it with GET /v1/files/{file_id}
+	Size      int           `json:"size,omitempty"`       // file: bytes
+	Voice     bool          `json:"voice,omitempty"`      // file: a spoken message (play it, do not offer it as a download)
+	Spoken    bool          `json:"spoken,omitempty"`     // text: the reply was also sent as a voice file in this turn
+	VoiceOnly bool          `json:"voice_only,omitempty"` // text: it was spoken and TTS_TEXT is off, so the text is only a transcript
+	Elapsed   time.Duration `json:"-"`                    // tool_result
+	Millis    int64         `json:"elapsed_ms,omitempty"` // Elapsed in milliseconds, filled in on emit
 }
 
 const resultPreviewRunes = 300

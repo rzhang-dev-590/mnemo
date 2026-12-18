@@ -369,6 +369,11 @@ type TurnOpts struct {
 	// Outbox marks a turn started through the client API: files tools produce are kept for download (GET /v1/files/{id})
 	// and plugin notices become events, instead of going to Telegram.
 	Outbox bool
+
+	// Voiceover, if set, is asked once the reply is final (before the text event goes out) whether to speak it. It gets the
+	// reply and the function that delivers audio on this turn, and says whether the reply was spoken and whether the text
+	// should be treated as only a transcript.
+	Voiceover func(ctx context.Context, r Reply, send voiceFn) (spoken, voiceOnly bool)
 }
 
 // Reply is a final text answer, or (ToolCalls set) a request for the client to run tools and call again.
@@ -508,7 +513,10 @@ func (a *App) respondTools(ctx context.Context, chat int64, text string, imgs []
 	msgs = append(msgs, opts.Tail...)
 
 	a.ensurePlugins(ctx)
-	ts := &turnState{chat: chat, deliver: (opts.Deliver && a.canSendFiles()) || opts.Outbox, outbox: opts.Outbox, voice: opts.Voice && a.voiceReady()}
+	ts := &turnState{chat: chat, deliver: (opts.Deliver && a.canSendFiles()) || opts.Outbox, outbox: opts.Outbox, voice: opts.Voice && (a.voiceReady() || opts.Outbox && a.tts != nil)}
+	if opts.Outbox {
+		ts.sendVoice = a.outboxVoice(chat, opts)
+	}
 	if opts.Deliver {
 		ts.notify = func(s string) { a.send(ctx, chat, s) }
 	}
@@ -654,8 +662,13 @@ func (a *App) respondTools(ctx context.Context, chat int64, text string, imgs []
 			}
 		})
 	}
-	opts.emitTurn(TurnEvent{Kind: EvText, Text: reply})
-	return Reply{Text: reply, Files: ts.files, VoiceSent: len(ts.spoken) > 0, VoiceLean: lean, VoiceName: vname}, nil
+	final := Reply{Text: reply, Files: ts.files, VoiceSent: len(ts.spoken) > 0, VoiceLean: lean, VoiceName: vname}
+	ev := TurnEvent{Kind: EvText, Text: reply}
+	if opts.Voiceover != nil {
+		ev.Spoken, ev.VoiceOnly = opts.Voiceover(ctx, final, ts.voiceSender(a))
+	}
+	opts.emitTurn(ev)
+	return final, nil
 }
 
 func truncate(s string, n int) string {
@@ -682,7 +695,7 @@ func (a *App) rescueVoiceMarker(ctx context.Context, text string, ts *turnState)
 		return rest
 	case len(ts.spoken) > 0: // she did call the tool this turn; the note is just noise
 		return rest
-	case ts.voice && a.speak(ctx, ts.chat, inner, ""):
+	case ts.voice && a.speakVia(ctx, ts.chat, inner, "", ts.voiceSender(a)):
 		slog.Info("voice note written as text instead of calling send_voice; spoke it")
 		ts.spoken = append(ts.spoken, inner)
 		return rest

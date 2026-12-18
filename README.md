@@ -108,6 +108,8 @@ server:
 - `POST /v1/files`（multipart，`file` 字段，可带 `text`）：上传文件；图片走读图模型，其他文件交给声明了文件处理的插件。`GET /v1/files/{id}`：下载工具生成的文件（内存保存，最多 64 个、200 MB、24 小时）。
 - `GET /v1/history?chat=…&before=<消息id>&limit=50`：按页取已存的对话（最新一页在前，页内从旧到新；折叠进摘要的消息也在，日志不裁剪），返回 `has_more`。
 - `POST /v1/command` `{"text":"/status","chat":"…"?}`：运行聊天命令（与 Telegram 相同：`/memory`、`/status`、`/reset` 等），以文本返回输出。
+- 语音：向 `POST /v1/files` 上传音频文件（`audio/*` 或 .ogg/.mp3/.m4a/.wav 等），服务器用 `STT_*` 转写后当作用户说的话，响应里的 `heard` 是转写结果。回复被朗读时，流里会先出现 `file` 事件（`voice:true`，用 `GET /v1/files/{id}` 取音频），随后的 `text` 事件带 `spoken:true`；`TTS_TEXT=false` 时还有 `voice_only:true`，表示文字只是语音的转写。朗读与否由 `/voice` 的模式和用户的要求决定，与 Telegram 相同。
+- `GET /v1/commands`：聊天命令列表（`[{command, description}]`），客户端可据此做菜单；用 `POST /v1/command` 运行。
 - `GET /v1/tasks?chat=…&closed=1`、`POST /v1/tasks` `{"title","goal"?,"steps"?,"report_every_minutes"?}`、`PATCH /v1/tasks/{id}` `{"status"?,"note"?,"add_steps"?,"done_steps"?,"report_every_minutes"?}`：查看、创建、修改这个会话的任务。规则与模型的 `task_*` 工具相同，被拒绝的修改返回 422 和原因。网页右上角的「任务」按钮就是它的界面。
 - `POST /v1/trigger`：`chat` 填 Telegram 用户 ID 就发到 Telegram；填字符串 key（或用头/查询参数）就在该 API 会话里跑，结果和文件走上面的事件流与下载。
 - `/v1/chat/completions` 返回真实的 `usage`（含缓存命中/未命中与推理 token）。
@@ -329,6 +331,8 @@ Any frontend (a web page, a script, a separate Telegram client) can send a messa
 - `POST /v1/files` (multipart, field `file`, optional `text`): upload a file; images go to the vision model, other files to a plugin that declares a file handler. `GET /v1/files/{id}` downloads a file a tool produced (kept in memory: at most 64 files, 200 MB, 24 hours).
 - `GET /v1/history?chat=…&before=<message id>&limit=50`: the stored conversation by pages (newest page first, oldest first within a page; messages already folded into the summary are included, the log is never trimmed), with `has_more`.
 - `POST /v1/command` `{"text":"/status","chat":"…"?}`: runs a chat command (the same as in Telegram: `/memory`, `/status`, `/reset`, ...) and returns its output as text.
+- Voice: upload an audio file to `POST /v1/files` (`audio/*`, or .ogg/.mp3/.m4a/.wav ...); the server transcribes it with `STT_*` and treats it as what the user said, and `heard` in the response is the transcript. When a reply is spoken, a `file` event with `voice:true` comes first (fetch the audio with `GET /v1/files/{id}`), then the `text` event with `spoken:true`; with `TTS_TEXT=false` it also has `voice_only:true`, meaning the text is only a transcript. Whether to speak is decided by the `/voice` mode and by what the user asked, as on Telegram.
+- `GET /v1/commands`: the chat commands (`[{command, description}]`) for a client menu; run one with `POST /v1/command`.
 - `GET /v1/tasks?chat=…&closed=1`, `POST /v1/tasks` `{"title","goal"?,"steps"?,"report_every_minutes"?}`, `PATCH /v1/tasks/{id}` `{"status"?,"note"?,"add_steps"?,"done_steps"?,"report_every_minutes"?}`: list, create and change the conversation's tasks. The rules are those of the model's `task_*` tools; a refused change returns 422 with the reason. The "任务" button in the web page is its UI.
 - `POST /v1/trigger`: a Telegram user ID in `chat` sends the result to Telegram; a string key (or the header / query parameter) runs it in that API conversation, with the result and files on the stream and download endpoints above.
 - `/v1/chat/completions` returns real `usage` (including cache hit/miss and reasoning tokens).

@@ -202,10 +202,12 @@ const (
 
 // wantVoice reports whether this turn's reply should also (or only) be spoken.
 func (a *App) wantVoice(voiceIn bool, c voiceCue) bool {
-	if a.tts == nil {
-		return false
-	}
-	if _, ok := a.channel().(VoiceSender); !ok {
+	return a.wantVoiceCan(a.voiceReady(), voiceIn, c)
+}
+
+// wantVoiceCan is wantVoice for a turn whose delivery can (or cannot) carry audio.
+func (a *App) wantVoiceCan(can, voiceIn bool, c voiceCue) bool {
+	if a.tts == nil || !can {
 		return false
 	}
 	switch a.ttsMode.Load() {
@@ -230,15 +232,23 @@ func (a *App) wantVoice(voiceIn bool, c voiceCue) bool {
 // speak sends text as a voice message and reports whether it did. It never fails the turn: on any problem the
 // caller still has the text reply.
 func (a *App) speak(ctx context.Context, chat int64, text, voice string) bool {
-	clean := speech.CleanForSpeech(text, a.cfg.TTSMaxChars)
-	if clean == "" {
-		return false
-	}
 	vs, ok := a.channel().(VoiceSender)
-	if !ok || a.tts == nil {
+	if !ok {
 		return false
 	}
 	a.channel().Typing(ctx, chat)
+	return a.speakVia(ctx, chat, text, voice, func(ctx context.Context, name string, data []byte) error { return vs.SendVoice(ctx, chat, name, data) })
+}
+
+// voiceFn delivers one audio message.
+type voiceFn = func(ctx context.Context, name string, data []byte) error
+
+// speakVia synthesizes text and hands the audio to send.
+func (a *App) speakVia(ctx context.Context, chat int64, text, voice string, send voiceFn) bool {
+	clean := speech.CleanForSpeech(text, a.cfg.TTSMaxChars)
+	if clean == "" || send == nil || a.tts == nil {
+		return false
+	}
 	format := a.cfg.TTSFormat
 	if format == "" {
 		format = "mp3"
@@ -255,7 +265,7 @@ func (a *App) speak(ctx context.Context, chat int64, text, voice string) bool {
 	if format == "opus" {
 		ext = ".ogg"
 	}
-	if err := vs.SendVoice(ctx, chat, "reply"+ext, audio); err != nil {
+	if err := send(ctx, "reply"+ext, audio); err != nil {
 		slog.Warn("sending voice failed", "err", err)
 		return false
 	}

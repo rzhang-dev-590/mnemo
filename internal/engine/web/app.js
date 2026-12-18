@@ -120,6 +120,7 @@
         break;
       }
       case 'file': {
+        if (e.voice) { playVoice(e); break; }
         const a = el('a', 'file', '📎 ' + e.name + (e.size ? ' (' + Math.ceil(e.size / 1024) + ' KB)' : ''));
         a.onclick = () => download(e.file_id, e.name);
         const s = el('div', 'sys'); s.appendChild(a); add(s);
@@ -174,6 +175,18 @@
   function startStream() { gen++; if (abort) abort.abort(); lastSeq = 0; follow(gen); }
 
   // ---- actions -------------------------------------------------------------
+  // A spoken reply: fetched with the key (the audio element cannot send a header), then played from a local URL.
+  async function playVoice(e) {
+    const row = el('div', 'sys', '🔊 ' + e.name);
+    add(row);
+    try {
+      const r = await api('/v1/files/' + encodeURIComponent(e.file_id));
+      if (!r.ok) throw new Error('下载语音失败（' + r.status + '）');
+      const au = document.createElement('audio');
+      au.controls = true; au.src = URL.createObjectURL(await r.blob());
+      row.textContent = ''; row.appendChild(au);
+    } catch (err) { row.textContent = err.message; row.classList.add('err'); }
+  }
   async function download(id, name) {
     try {
       const r = await api('/v1/files/' + encodeURIComponent(id));

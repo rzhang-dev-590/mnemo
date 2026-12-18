@@ -50,13 +50,36 @@ func (a *App) apiFileUpload(w http.ResponseWriter, r *http.Request) {
 	chat := a.chatKey(r, r.FormValue("chat"))
 
 	var imgs []Image
-	if strings.HasPrefix(mt, "image/") {
+	voiceIn, heard := false, ""
+	switch {
+	case isAudioUpload(mt, name):
+		if a.stt == nil {
+			apiError(w, 409, "当前没有启用语音识别（设置 STT_ENABLED=true 以及 STT_BASE_URL / STT_MODEL）")
+			return
+		}
+		var err error
+		if heard, err = a.stt.Transcribe(r.Context(), data, "voice"+audioExt(mt), a.cfg.STTLanguage); err != nil {
+			slog.Warn("transcription failed", "err", err)
+			apiError(w, 502, "语音识别失败："+truncate(err.Error(), 200))
+			return
+		}
+		if heard = strings.TrimSpace(heard); heard == "" {
+			apiError(w, 422, "没听清，请再说一次")
+			return
+		}
+		voiceIn = true
+		if text != "" {
+			text += "\n" + heard
+		} else {
+			text = heard
+		}
+	case strings.HasPrefix(mt, "image/"):
 		if a.vision == nil {
 			apiError(w, 409, errVisionOff.Error())
 			return
 		}
 		imgs = []Image{{Data: data, Mime: mt}}
-	} else {
+	default:
 		saved, err := a.forwardFileFrom(r.Context(), chat, "api", name, mt, data)
 		if err != nil {
 			apiError(w, 502, truncate(err.Error(), 300))
@@ -70,8 +93,12 @@ func (a *App) apiFileUpload(w http.ResponseWriter, r *http.Request) {
 			text = note
 		}
 	}
-	writeJSON2(w, 202, map[string]any{"status": "accepted", "name": name})
-	a.runAPITurn(chat, text, imgs)
+	resp := map[string]any{"status": "accepted", "name": name}
+	if voiceIn {
+		resp["heard"] = heard // what the recording said, so the client can show it
+	}
+	writeJSON2(w, 202, resp)
+	a.runAPITurn(chat, text, imgs, voiceIn)
 }
 
 func (a *App) apiFileDownload(w http.ResponseWriter, r *http.Request) {
