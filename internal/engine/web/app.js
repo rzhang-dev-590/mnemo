@@ -303,6 +303,33 @@
   };
   setInterval(loadTasks, 20000);
 
+  // ---- context: what the next turn would send to the model (read-only) ----
+  function ctxPart(title, tokens, content, open) {
+    const d = el('details'); if (open) d.open = true;
+    d.appendChild(el('summary', '', title + ' · ' + tokens + ' tok'));
+    d.appendChild(el('pre', 'ctxText', content));
+    return d;
+  }
+  async function loadContext() {
+    if ($('ctx').hidden) return;
+    const body = $('ctxBody'); body.textContent = '读取中…';
+    try {
+      const r = await api('/v1/context');
+      const o = await r.json();
+      body.textContent = '';
+      $('ctxSum').textContent = '约 ' + o.tokens + ' tok（消息）+ ' + o.tool_tokens + ' tok（工具）；记忆检索用：' + (o.query || '无').slice(0, 40);
+      const ms = o.messages || [];
+      ms.forEach((m, i) => {
+        if (m.sections) m.sections.forEach((s) => body.appendChild(ctxPart('系统 · ' + s.title, s.tokens, s.content, false)));
+        else body.appendChild(ctxPart(i === ms.length - 1 ? '下一条消息（含记忆、任务、时间等上下文块）' : (m.role === 'user' ? '历史 · 你' : '历史 · 它'), m.tokens, m.content, i === ms.length - 1));
+      });
+      const names = (o.tools || []).map((t) => t.name + '(' + t.tokens + ')').join('  ');
+      body.appendChild(ctxPart('工具 · ' + (o.tools || []).length + ' 个', o.tool_tokens, names || '无', false));
+    } catch (e) { body.textContent = '读取失败'; }
+  }
+  $('ctxBtn').onclick = () => { $('ctx').hidden = !$('ctx').hidden; loadContext(); };
+  $('ctxReload').onclick = loadContext;
+
   // ---- start / stop --------------------------------------------------------
   function show(loggedIn) { $('login').hidden = loggedIn; $('app').hidden = !loggedIn; }
   function logout() { gen++; if (abort) abort.abort(); key = ''; store.set('mnemo.key', ''); show(false); }
@@ -310,6 +337,7 @@
     log.textContent = ''; tools.clear(); live = null; oldest = 0;
     $('chatInput').value = chat;
     $('tasks').hidden = true;
+    $('ctx').hidden = true;
     show(true);
     loadBackends();
     try { await loadHistory(0); } catch (e) { say(e.message, true); }

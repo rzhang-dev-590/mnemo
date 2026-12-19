@@ -456,27 +456,7 @@ func (a *App) respondTools(ctx context.Context, chat int64, text string, imgs []
 			query = prev.Content + "\n" + composed
 		}
 	}
-	mems, err := a.mm.Retrieve(ctx, query, 0)
-	if err != nil { // the embedding service being down must not stop the conversation
-		slog.Warn("memory retrieval failed; continuing without memories", "err", err)
-		mems = nil
-	}
-	persona := a.loadPersona()
-	var recent []store.Message
-	for _, m := range a.st.Unsummarized(chat) {
-		if m.ID != userID {
-			recent = append(recent, m)
-		}
-	}
-	// Budget 1.5x: the window is trimmed in batches by RollSummary (at 1.25x, down to 0.6x) instead of by one
-	// message per turn, which would change the prompt prefix every turn and defeat the provider's prefix cache.
-	msgs := prompt.Build(prompt.Input{
-		Persona: persona, Style: a.style.Text(), Core: a.st.Core(), Summary: a.st.Summary(chat), Pins: a.st.Pins(),
-		Recent: recent, RecentBudget: a.cfg.RecentTokens * 3 / 2, Memories: mems, Learning: a.st.ListLearning(8),
-		Tasks:    prompt.FormatTasks(a.tasks.List(chat, false), a.cfg.Loc),
-		Progress: prompt.FormatProgress(a.st.ToolProgress(chat, 3)),
-		Now:      a.now().In(a.cfg.Loc), UserText: composed,
-	})
+	msgs, mems := a.promptFor(ctx, chat, composed, userID, query)
 	msgs = append(msgs, opts.Tail...)
 
 	a.ensurePlugins(ctx)
@@ -666,4 +646,37 @@ func (a *App) rescueVoiceMarker(ctx context.Context, text string, ts *turnState)
 		return rest
 	}
 	return strings.TrimSpace(inner + "\n" + rest)
+}
+
+// promptFor assembles what the model is sent for one turn: the system prompt, the recent window of the conversation and
+// the user's message with its context blocks. composed is that message, userID its stored ID (0: not stored, so the
+// whole unsummarized window is history) and query what to search the memories with (empty: no memory search). The
+// context page of the web frontend calls it too, so what it shows is what a turn sends.
+func (a *App) promptFor(ctx context.Context, chat int64, composed string, userID int64, query string) ([]llm.Message, []store.Memory) {
+	var mems []store.Memory
+	if strings.TrimSpace(query) != "" {
+		var err error
+		mems, err = a.mm.Retrieve(ctx, query, 0)
+		if err != nil { // the embedding service being down must not stop the conversation
+			slog.Warn("memory retrieval failed; continuing without memories", "err", err)
+			mems = nil
+		}
+	}
+	persona := a.loadPersona()
+	var recent []store.Message
+	for _, m := range a.st.Unsummarized(chat) {
+		if m.ID != userID {
+			recent = append(recent, m)
+		}
+	}
+	// Budget 1.5x: the window is trimmed in batches by RollSummary (at 1.25x, down to 0.6x) instead of by one
+	// message per turn, which would change the prompt prefix every turn and defeat the provider's prefix cache.
+	msgs := prompt.Build(prompt.Input{
+		Persona: persona, Style: a.style.Text(), Core: a.st.Core(), Summary: a.st.Summary(chat), Pins: a.st.Pins(),
+		Recent: recent, RecentBudget: a.cfg.RecentTokens * 3 / 2, Memories: mems, Learning: a.st.ListLearning(8),
+		Tasks:    prompt.FormatTasks(a.tasks.List(chat, false), a.cfg.Loc),
+		Progress: prompt.FormatProgress(a.st.ToolProgress(chat, 3)),
+		Now:      a.now().In(a.cfg.Loc), UserText: composed,
+	})
+	return msgs, mems
 }

@@ -43,3 +43,7 @@ a.file { color: var(--acc); cursor: pointer; text-decoration: underline; }
 #taskForm { display: flex; gap: 8px; margin-top: 6px; }
 #taskForm input { flex: 1; }
 .err { color: var(--err); }
+#ctx { border-bottom: 1px solid var(--line); padding: 8px 12px; max-height: 45vh; overflow-y: auto; }
+#ctx details { border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px; margin: 6px 0; background: var(--bot); }
+#ctx summary { cursor: pointer; font-size: 14px; }
+.ctxText { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 13px; margin: 6px 0; }
