@@ -81,3 +81,39 @@ func TestRawModelReportsUsage(t *testing.T) {
 		t.Fatalf("%s", b)
 	}
 }
+
+func TestUsageEndpointReportsTotalsAndCost(t *testing.T) {
+	_, srv, _ := newToolApp(t, usageBackend(t), nil, func(c *config.Config) {
+		c.PriceHit, c.PriceMiss, c.PriceOut, c.PriceCurrency = 0.5, 2, 8, "元"
+	})
+	post(t, srv, "secret", `{"messages":[{"role":"user","content":"hi"}]}`)
+	get := func(key string) (int, map[string]any) {
+		req, _ := http.NewRequest("GET", srv.URL+"/v1/usage", nil)
+		if key != "" {
+			req.Header.Set("Authorization", "Bearer "+key)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var out map[string]any
+		json.NewDecoder(resp.Body).Decode(&out)
+		return resp.StatusCode, out
+	}
+	if code, _ := get(""); code != 401 {
+		t.Fatalf("no key: %d", code)
+	}
+	code, out := get("secret")
+	chat, _ := out["kinds"].(map[string]any)["chat"].(map[string]any)
+	if code != 200 || chat == nil || chat["calls"].(float64) != 1 || chat["hit"].(float64) != 60 || chat["miss"].(float64) != 40 || chat["out"].(float64) != 7 || chat["reasoning"].(float64) != 3 {
+		t.Fatalf("%d %v", code, out)
+	}
+	want := (60*0.5 + 40*2 + 7*8) / 1e6
+	if got := chat["cost"].(float64); got < want-1e-12 || got > want+1e-12 {
+		t.Fatalf("cost %v, want %v", got, want)
+	}
+	if out["currency"] != "元" {
+		t.Fatalf("currency %v", out["currency"])
+	}
+}

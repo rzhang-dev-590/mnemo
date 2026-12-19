@@ -52,6 +52,7 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/backends", a.auth(a.apiBackends))
 	mux.HandleFunc("PUT /v1/backends", a.auth(a.apiSetBackend))
 	mux.HandleFunc("GET /v1/context", a.auth(a.apiContext))
+	mux.HandleFunc("GET /v1/usage", a.auth(a.apiUsage))
 	mux.HandleFunc("GET /v1/tasks", a.auth(a.apiTasks))
 	mux.HandleFunc("POST /v1/tasks", a.auth(a.apiTaskCreate))
 	mux.HandleFunc("PATCH /v1/tasks/{id}", a.auth(a.apiTaskUpdate))

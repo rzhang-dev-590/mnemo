@@ -2,6 +2,7 @@ package engine
 
 import (
 	"fmt"
+	"net/http"
 	"strconv"
 	"strings"
 	"sync"
@@ -60,12 +61,40 @@ func (a *App) describeUsage(kind, label string) string {
 	if u.Reasoning > 0 {
 		s += fmt.Sprintf("（含思考 %d）", u.Reasoning)
 	}
+	if cost, ok := a.usageCost(kind, u); ok {
+		s += fmt.Sprintf("，约 %.2f %s", cost, a.cfg.PriceCurrency)
+	}
+	return s
+}
+
+// usageCost estimates what the totals cost; ok is false when no PRICE_* is configured or the kind runs on another
+// provider than the one the prices describe.
+func (a *App) usageCost(kind string, u usageTotals) (cost float64, ok bool) {
 	c := a.cfg
 	// PRICE_* describe the chat provider; a reviewer on another provider gets no cost estimate.
 	priced := kind != "review" || c.Review.BaseURL == c.LLM.BaseURL
-	if priced && (c.PriceHit > 0 || c.PriceMiss > 0 || c.PriceOut > 0) {
-		cost := (float64(u.Hit)*c.PriceHit + float64(u.Miss)*c.PriceMiss + float64(u.Out)*c.PriceOut) / 1e6
-		s += fmt.Sprintf("，约 %.2f %s", cost, c.PriceCurrency)
+	if !priced || (c.PriceHit <= 0 && c.PriceMiss <= 0 && c.PriceOut <= 0) {
+		return 0, false
 	}
-	return s
+	return (float64(u.Hit)*c.PriceHit + float64(u.Miss)*c.PriceMiss + float64(u.Out)*c.PriceOut) / 1e6, true
+}
+
+// apiUsage answers GET /v1/usage: the cumulative token counts per kind of call, read-only. Plugins and dashboards use it
+// instead of reading the data directory.
+//
+//	{"kinds":{"chat":{"calls":12,"hit":3000,"miss":900,"out":700,"reasoning":0,"cost":0.01}, ...},"currency":"元"}
+func (a *App) apiUsage(w http.ResponseWriter, r *http.Request) {
+	kinds := map[string]any{}
+	for _, k := range []string{"chat", "maint", "vision", "review"} {
+		u := a.tr.get(k)
+		if u.Calls == 0 {
+			continue
+		}
+		m := map[string]any{"calls": u.Calls, "hit": u.Hit, "miss": u.Miss, "out": u.Out, "reasoning": u.Reasoning}
+		if cost, ok := a.usageCost(k, u); ok {
+			m["cost"] = cost
+		}
+		kinds[k] = m
+	}
+	writeJSON(w, map[string]any{"kinds": kinds, "currency": a.cfg.PriceCurrency})
 }
