@@ -148,7 +148,10 @@ func demoteMidSystem(msgs []Message) ([]Message, bool) {
 	return out, changed
 }
 
-// isSystemPositionError recognises the chat-template error of backends that only allow a leading system message.
+// isSystemPositionError recognises the errors of backends that only allow a leading system message: chat templates that
+// raise "System message must be at the beginning", and Gemini's OpenAI-compatible endpoint, which pulls every system
+// message out of the conversation, so a notice appended after an assistant message leaves the request ending with a model
+// turn ("Requests ending with a model turn are not supported"). Both are fixed by sending later system messages as user.
 func isSystemPositionError(err error) bool {
 	var he *HTTPError
 	if !errors.As(err, &he) || he.Status < 400 {
@@ -162,7 +165,8 @@ func isSystemPositionError(err error) bool {
 func systemPositionText(body string) bool {
 	b := strings.ToLower(body)
 	return strings.Contains(b, "system message must be at the begin") ||
-		strings.Contains(b, "system message must be first")
+		strings.Contains(b, "system message must be first") ||
+		strings.Contains(b, "ending with a model turn")
 }
 
 func New(ep config.Endpoint) *Client { return &Client{EP: ep, HC: &http.Client{}} }

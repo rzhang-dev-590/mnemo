@@ -182,6 +182,51 @@ func TestMidSystemMessageDemotedAfterTemplateError(t *testing.T) {
 	}
 }
 
+// Gemini's OpenAI-compatible endpoint hoists system messages out of the conversation, so "assistant, system(notice)"
+// reaches the model as a request that ends with a model turn and is answered 400. Resending the notice as a user message
+// fixes it, on the ordinary and on the streaming path.
+func TestGeminiEndingWithModelTurnDemotesNotice(t *testing.T) {
+	RetryDelay = time.Millisecond
+	var n int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&n, 1)
+		var body struct {
+			Messages []struct {
+				Role string `json:"role"`
+			} `json:"messages"`
+		}
+		json.NewDecoder(r.Body).Decode(&body)
+		last := ""
+		for _, m := range body.Messages {
+			if m.Role != "system" {
+				last = m.Role
+			}
+		}
+		if last == "assistant" {
+			http.Error(w, `[{"error":{"code":400,"message":"Requests ending with a model turn are not supported.","status":"INVALID_ARGUMENT"}}]`, 400)
+			return
+		}
+		w.Write([]byte(`{"choices":[{"message":{"content":"ok"}}]}`))
+	}))
+	defer srv.Close()
+	msgs := []Message{Text("system", "persona"), Text("user", "hi"), Text("assistant", "我来查一下"), Text("system", "nudge")}
+
+	c := New(config.Endpoint{BaseURL: srv.URL, Model: "m", Timeout: 5 * time.Second})
+	if got, err := c.Complete(context.Background(), msgs, 0); err != nil || got != "ok" || n != 2 {
+		t.Fatalf("got %q err %v calls %d", got, err, n)
+	}
+	n = 0
+	if got, err := c.Complete(context.Background(), msgs, 0); err != nil || got != "ok" || n != 1 {
+		t.Fatalf("second call should demote up front: got %q err %v calls %d", got, err, n)
+	}
+
+	c2 := New(config.Endpoint{BaseURL: srv.URL, Model: "m", Timeout: 5 * time.Second})
+	r, err := c2.CompleteStream(context.Background(), msgs, nil, 0, func(string) {})
+	if err != nil || r.Text != "ok" {
+		t.Fatalf("stream: %q %v", r.Text, err)
+	}
+}
+
 func TestLeadingSystemUntouched(t *testing.T) {
 	out, changed := demoteMidSystem([]Message{Text("system", "a"), Text("user", "b")})
 	if changed || out[0].Role != "system" {
