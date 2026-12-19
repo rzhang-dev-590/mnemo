@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -55,3 +56,22 @@ func TestTriggerChatKeyCanComeFromHeaderAndBadTypesAreRejected(t *testing.T) {
 }
 
 func httpReq(path string) *http.Request { return httptest.NewRequest("GET", path, nil) }
+
+// A plugin is told a conversation's number (negative for a text key such as the web page's) and sends it back to
+// POST /v1/trigger as a plain JSON number: the turn must land in that same conversation, not in the default one.
+func TestTriggerWithTheNumberOfATextKeyedConversationReachesIt(t *testing.T) {
+	app, srv, _ := newToolApp(t, &testutil.Chat{Replies: []string{"晨报来了"}}, nil, nil)
+	n := app.chatFor(httpReq("/?chat=web"), "web")
+	if n >= 0 {
+		t.Fatalf("a text key should map to a negative number, got %d", n)
+	}
+	s := openStream(t, srv, "?chat=web", nil)
+	if r := triggerPost(t, srv, "secret", fmt.Sprintf(`{"prompt":"晨报","label":"晨报","chat":%d}`, n)); r.StatusCode != 202 {
+		t.Fatalf("status %d", r.StatusCode)
+	}
+	e := s.next()
+	app.Wait()
+	if e.Kind != EvText || e.Text != "晨报来了" {
+		t.Fatalf("event: %+v", e)
+	}
+}

@@ -19,7 +19,7 @@ const (
 // apiTrigger starts a turn on behalf of something other than the user (a scheduler plugin, cron, a script):
 // POST /v1/trigger {"prompt": "...", "label": "晨报", "chat": 123 | "<key>"}. It answers 202 at once.
 //
-// The conversation is a number (a conversation ID, e.g. a Telegram chat) or a string key (also ?chat= or X-Mnemo-Chat),
+// The conversation is a number (a conversation ID: the one a plugin was given as "chat", negative for text keys) or a string key (also ?chat= or X-Mnemo-Chat),
 // or the default one. Either way the turn's events appear on GET /v1/stream and files wait in the outbox for
 // GET /v1/files/{id}, exactly like a turn the client started itself; every frontend following that conversation sees them.
 func (a *App) apiTrigger(w http.ResponseWriter, r *http.Request) {
@@ -47,7 +47,7 @@ func (a *App) apiTrigger(w http.ResponseWriter, r *http.Request) {
 	case raw == "" || raw == "null":
 		chat = a.chatKey(r, "") // ?chat= or the header, else the default conversation
 	case json.Unmarshal(req.Chat, &chat) == nil:
-		// a conversation number (a Telegram chat's ID, for example)
+		// a conversation number, taken literally: also a negative one, which is what a text key such as the web page's maps to
 	case json.Unmarshal(req.Chat, &key) == nil:
 		chat = a.chatKey(r, key)
 	default:

@@ -23,7 +23,7 @@ const (
 //
 // Each event is one POST {base}/v1/events with the same bearer token as tool calls:
 //
-//	{"type":"turn_done","chat":123,"channel":"telegram","at":"<RFC3339>","tz":"America/Vancouver","data":{...}}
+//	{"type":"turn_done","chat":123,"channel":"api","at":"<RFC3339>","tz":"America/Vancouver","data":{...}}
 //
 // Types and their "data":
 //

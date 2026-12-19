@@ -19,11 +19,14 @@ import (
 // Tool plugins are separate HTTP services (any language) that expose tools to the model.
 //
 //	GET  {base}/v1/tools              -> {"tools":[{"name","description","parameters":<JSON Schema object>}]}
-//	POST {base}/v1/tools/{name}       <- {"arguments":{...},"context":{"chat":123,"channel":"telegram"|"api","tz":"America/Vancouver"}}
+//	POST {base}/v1/tools/{name}       <- {"arguments":{...},"context":{"chat":123,"channel":"api","tz":"America/Vancouver"}}
 //	                                  -> {"text":"...","files":[{"name","mime","data":"<base64>"}]}  (or {"error":"..."})
 //
-// Every request carries "Authorization: Bearer $PLUGIN_TOKEN" when PLUGIN_TOKEN is set. Files are delivered to the
-// user over Telegram; on the API channel they are dropped and the model is told so.
+// Every request carries "Authorization: Bearer $PLUGIN_TOKEN" when PLUGIN_TOKEN is set. "chat" is the conversation's
+// number: positive for a numeric key (a Telegram chat, say), negative for a text key such as the web page's; a plugin
+// that wants to come back to the same conversation (a scheduler calling POST /v1/trigger) sends that number back as is.
+// Files a tool returns go to the conversation's outbox (GET /v1/files/{id}) and appear as "file" events on its stream;
+// only a turn that has nowhere to put them (the plain OpenAI-compatible endpoint) drops them and tells the model so.
 const (
 	pluginMaxResponse   = 96 << 20
 	pluginMaxFile       = 40 << 20
@@ -41,11 +44,6 @@ type OutFile struct {
 	Name string
 	Mime string
 	Data []byte
-}
-
-// FileSender is implemented by messengers that can upload files (the Telegram client does).
-type FileSender interface {
-	SendFile(ctx context.Context, chat int64, name, mime string, data []byte) error
 }
 
 type pluginState struct {
@@ -271,10 +269,10 @@ func (a *App) pluginStatus() string {
 // turnState is what a tool call needs to know about the turn it runs in, and where its files go.
 type turnState struct {
 	chat      int64
-	deliver   bool // the frontend can send files (Telegram with a file-capable messenger, or an API client via the outbox)
+	deliver   bool // the turn can carry files: an API client via the outbox
 	outbox    bool // the turn belongs to an API client: files go to the outbox, notices become events
 	files     []OutFile
-	voice     bool                                                      // send_voice is offered and can deliver (Telegram with TTS configured)
+	voice     bool                                                      // send_voice is offered and can deliver (TTS configured)
 	spoken    []string                                                  // texts already sent as voice messages by send_voice this turn
 	sendVoice func(ctx context.Context, name string, data []byte) error // where audio goes on this turn (nil: the channel)
 	notify    func(string)                                              // sends a message to the user right now (nil: no side channel, e.g. the OpenAI-compatible API)

@@ -36,9 +36,9 @@ func (a *App) isBuiltin(name string) bool {
 func (a *App) voiceReady() bool { return a.tts != nil }
 
 // voiceToolDef is how she learns she can talk: the description is the only place that says so. It is offered only on
-// Telegram turns (ts.voice) while TTS is configured; the OpenAI-compatible API has nowhere to deliver audio.
+// turns that can deliver audio (ts.voice) while TTS is configured; the OpenAI-compatible API has nowhere to deliver audio.
 func (a *App) voiceToolDef() json.RawMessage {
-	desc := fmt.Sprintf("把一段话用你自己的声音作为语音消息发给用户（Telegram 语音气泡）。你有这个能力，不必等用户开口要求："+
+	desc := fmt.Sprintf("把一段话用你自己的声音作为语音消息发给用户。你有这个能力，不必等用户开口要求："+
 		"想说晚安、打招呼、撒娇、念一小段东西、读出一句想让对方听见的话，或者用户说想听你的声音时，都可以主动用。"+
 		"text 是要念出来的原文：口语、自然，不要 Markdown、表格、公式、链接或表情符号堆叠；最多约 %d 字，更长的内容请用文字回复。"+
 		"一轮里发一两条就够。语音发出后，你的文字回复不要再重复同样的内容（可以不回文字，或只补一句）。"+

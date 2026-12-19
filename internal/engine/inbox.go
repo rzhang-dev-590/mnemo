@@ -18,7 +18,7 @@ import (
 //	POST {base}/v1/files  <- {"name":"a.zip","mime":"application/zip","data":"<base64>","context":{"chat":123,"channel":"api","tz":"..."}}
 //	                      -> {"text":"saved to /workspace/ai/inbox/a.zip"}  or {"error":"..."}
 //	                         404 means "this server does not take files"; the next server is tried.
-const pluginMaxUpload = 20 << 20 // Telegram does not let bots download more than this
+const pluginMaxUpload = 20 << 20 // the most a client may upload (Telegram bots cannot download more either)
 
 var errNoReceiver = errors.New("收到文件了，但没有插件愿意接收（需要启用 mnemo-plugin 的 dev_exec，即设置 DEV_SSH_HOST）")
 

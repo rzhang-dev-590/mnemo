@@ -331,7 +331,7 @@ type TurnOpts struct {
 	OnEvent func(TurnEvent)
 
 	// Outbox marks a turn started through the client API: files tools produce are kept for download (GET /v1/files/{id})
-	// and plugin notices become events, instead of going to Telegram.
+	// and plugin notices become events.
 	Outbox bool
 
 	// Model names the chat backend for this turn (see models.go); empty means the conversation's own choice.
