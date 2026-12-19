@@ -20,7 +20,7 @@
 
 ### 快速开始（Docker）
 ```bash
-cp .env.example .env     # 填 API_ADDR、API_KEY、LLM_*、EMBED_*
+cp .env.example .env     # 只需填 API_KEY、LLM_*、EMBED_*（其余可选；Docker 下 API_ADDR 已自动设置）
 docker compose up -d --build
 docker compose logs -f mnemo
 ```
@@ -244,7 +244,7 @@ The backend can be any OpenAI-compatible endpoint (DeepSeek API, Qwen on local l
 
 ### Quick start (Docker)
 ```bash
-cp .env.example .env     # fill API_ADDR, API_KEY, LLM_*, EMBED_*
+cp .env.example .env     # only API_KEY, LLM_*, EMBED_* are needed (the rest is optional; with Docker API_ADDR is set for you)
 docker compose up -d --build
 docker compose logs -f mnemo
 ```
@@ -452,7 +452,7 @@ MIT
 
 ## 多个模型
 
-`LLM_*` 是名为 `default` 的对话模型。想再接别的（Gemini、本地模型、同一服务商的另一个型号），在 `CONFIG_DIR`（默认就是数据目录）里放一个 `models.json`，或用 `MODELS_FILE` 指定路径：
+`LLM_*` 是名为 `default` 的对话模型。想再接别的（Gemini、本地模型、同一服务商的另一个型号），在 `CONFIG_DIR`（默认就是数据目录）里放一个 `models.json`，或用 `MODELS_FILE` 指定路径（可以从 `examples/models.json` 复制）：
 
 ```json
 {"models": [
@@ -471,7 +471,7 @@ MIT
 
 ## Several models
 
-`LLM_*` is the chat model named `default`. To add others (Gemini, a local model, another model at the same provider), put a `models.json` in `CONFIG_DIR` (the data directory by default), or point `MODELS_FILE` at it:
+`LLM_*` is the chat model named `default`. To add others (Gemini, a local model, another model at the same provider), put a `models.json` in `CONFIG_DIR` (the data directory by default), or point `MODELS_FILE` at it (`examples/models.json` is a starting point):
 
 ```json
 {"models": [
@@ -492,7 +492,7 @@ MIT
 
 mnemo 可以作为 MCP 客户端，把 MCP 服务器的工具交给模型。它是**独立的可选模块**：代码在 `internal/mcp`，接入点只有 `cmd/mnemo/mcp.go` 一个文件；引擎本身不引用它（有测试保证）。不想要，就删掉这两处，其余照常编译运行。
 
-在 `CONFIG_DIR/mcp.json`（或 `MCP_FILE` 指定的路径）里**由你自己定义**服务器，没有任何内置：
+在 `CONFIG_DIR/mcp.json`（或 `MCP_FILE` 指定的路径）里**由你自己定义**服务器，没有任何内置（`examples/mcp.json` 是一份默认停用的样例）：
 
 ```json
 {"servers": {
@@ -536,7 +536,7 @@ MNEMO_URL=http://127.0.0.1:8080 MNEMO_API_KEY=<服务端的 API_KEY> ./mnemo-tel
 
 mnemo can be an MCP client and hand the tools of MCP servers to the model. It is an **independent optional module**: the code is in `internal/mcp` and the only place that touches it is the file `cmd/mnemo/mcp.go`; the engine does not import it (a test enforces that). If you do not want it, delete those two and everything else builds and runs as before.
 
-Servers are **defined by you** in `CONFIG_DIR/mcp.json` (or the path in `MCP_FILE`); nothing is built in:
+Servers are **defined by you** in `CONFIG_DIR/mcp.json` (or the path in `MCP_FILE`); nothing is built in (`examples/mcp.json` is a sample, shipped disabled):
 
 ```json
 {"servers": {

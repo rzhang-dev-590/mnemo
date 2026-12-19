@@ -439,3 +439,13 @@ func TestParse(t *testing.T) {
 		t.Errorf("a missing file means no servers: %v %v", s, err)
 	}
 }
+
+func TestShippedExampleIsValid(t *testing.T) {
+	servers, err := LoadFile("../../examples/mcp.json")
+	if err != nil || len(servers) != 2 {
+		t.Fatalf("%v %v", servers, err)
+	}
+	if len(Providers(servers)) != 0 {
+		t.Fatal("the example ships disabled: copying it must not start anything")
+	}
+}

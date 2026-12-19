@@ -1,0 +1,13 @@
+{"servers": {
+  "files": {
+    "command": "npx",
+    "args": ["-y", "@modelcontextprotocol/server-filesystem", "/data"],
+    "disabled": true
+  },
+  "wiki": {
+    "url": "https://example.com/mcp",
+    "headers": {"Authorization": "Bearer ${WIKI_TOKEN}"},
+    "timeout_seconds": 60,
+    "disabled": true
+  }
+}}

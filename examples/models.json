@@ -1,0 +1,17 @@
+{"models": [
+  {
+    "name": "gemini",
+    "label": "Gemini",
+    "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+    "api_key_env": "GEMINI_API_KEY",
+    "model": "gemini-2.5-flash",
+    "extra_body": {"reasoning_effort": "low"}
+  },
+  {
+    "name": "local",
+    "label": "Local model",
+    "base_url": "http://host.docker.internal:8080/v1",
+    "model": "qwen",
+    "extra_body": {"chat_template_kwargs": {"enable_thinking": false}}
+  }
+]}
