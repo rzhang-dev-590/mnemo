@@ -3,6 +3,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"sort"
@@ -27,7 +28,7 @@ const help = `可用命令：
 /style  风格笔记与复盘：/style review 立即复盘；approve / reject 审批提案；rollback 回滚；bad <原因> 标记刚才那句说得不好
 /status  查看后端、记忆与 token 用量（含缓存命中率）
 /model  查看可用的对话模型；/model <名字> 只给这个对话切换模型（记忆整理等不变）
-/balance  查询 DeepSeek 账户余额
+/balance  查询账户余额：装了带 api_balance 的插件时由插件查（/balance <服务名> 指定服务，如 deepseek），否则查当前对话模型端点的 DeepSeek 余额
 /visiontest  检测读图模型是否真的能读图
 /voice  语音回复：/voice on 总是语音；auto 仅当我发语音时；weighted 按概率随机；off 关闭（你说“发条语音”时一定发语音）
 /plugins  查看插件工具；/plugins reload 重新发现
@@ -291,6 +292,24 @@ func (a *App) runCommand(ctx context.Context, chat int64, text string, reply fun
 		}
 		reply("读图自检通过：模型能读出测试图里的数字。")
 	case "/balance":
+		// A plugin that offers api_balance owns the lookup (its own URL, key, currency, custom services); the model endpoint's
+		// own /user/balance is the fallback when there is no such plugin.
+		a.ensurePlugins(ctx)
+		if a.plug.has("api_balance") {
+			var c toolCall
+			c.ID, c.Function.Name, c.Function.Arguments = "balance", "api_balance", "{}"
+			if rest != "" {
+				b, _ := json.Marshal(map[string]string{"service": rest})
+				c.Function.Arguments = string(b)
+			}
+			out := a.callPlugin(ctx, c, &turnState{chat: chat})
+			if strings.HasPrefix(out, "插件调用失败") {
+				reply(out)
+			} else {
+				reply("余额：" + out)
+			}
+			return
+		}
 		b, ok := a.backendFor(chat, "").Chat.(interface {
 			Balance(context.Context) (string, error)
 		})

@@ -20,7 +20,7 @@ var commandMenu = []BotCommand{
 	{Command: "pins", Description: "查看风格示例"},
 	{Command: "style", Description: "风格笔记、复盘与审批"},
 	{Command: "status", Description: "后端、记忆与 token 用量"},
-	{Command: "balance", Description: "DeepSeek 账户余额"},
+	{Command: "balance", Description: "账户余额"},
 	{Command: "plugins", Description: "查看插件工具"},
 	{Command: "visiontest", Description: "检测读图模型是否真的能读图"},
 	{Command: "model", Description: "查看或切换这个对话用的模型"},

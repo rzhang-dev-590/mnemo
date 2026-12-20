@@ -148,7 +148,7 @@ PLUGIN_TIMEOUT=180                         # 单次工具调用的秒数
 - `TASKS_ENABLED=false` 关闭这些工具。
 
 ### 用量与费用
-每次调用的 token 用量（含 DeepSeek 的缓存命中/未命中）按“对话/后台整理/读图”累计保存。`/status` 显示次数、输入、缓存命中率、输出；设置 `PRICE_*` 后还会显示估算费用（不区分高峰/空闲时段，仅作参考）。`/balance` 查询 DeepSeek 余额。
+每次调用的 token 用量（含 DeepSeek 的缓存命中/未命中）按“对话/后台整理/读图”累计保存。`/status` 显示次数、输入、缓存命中率、输出；设置 `PRICE_*` 后还会显示估算费用（不区分高峰/空闲时段，仅作参考）。`/balance` 查询余额：插件提供了 `api_balance` 工具时由插件查（地址、密钥、币种在插件那边配置，也可以自定义别的服务；`/balance <服务名>` 指定服务），没有这个工具时才退回去查当前对话模型端点的 DeepSeek `/user/balance`（端点不是 DeepSeek 时会失败）。
 最近原文窗口按批裁剪（滚动摘要在 125% 时一次裁到 60%），而不是每轮丢一条，以保持提示前缀稳定、提高缓存命中；`RECENT_TOKENS` 是目标值，实际窗口在约 60%–125% 之间波动。
 
 ### 在受限环境中构建
@@ -373,7 +373,7 @@ The model has three built-in tools, `task_create`, `task_update` and `task_list`
 - `TASKS_ENABLED=false` removes the tools.
 
 ### Usage and cost
-Token usage of every call (including DeepSeek cache hit/miss) is accumulated per kind: chat / background maintenance / vision. `/status` shows call count, input, cache hit rate and output; with `PRICE_*` set it also shows an estimated cost (it does not distinguish peak from off-peak hours, for reference only). `/balance` queries your DeepSeek balance.
+Token usage of every call (including DeepSeek cache hit/miss) is accumulated per kind: chat / background maintenance / vision. `/status` shows call count, input, cache hit rate and output; with `PRICE_*` set it also shows an estimated cost (it does not distinguish peak from off-peak hours, for reference only). `/balance` queries a balance: when a plugin offers an `api_balance` tool it does the lookup (URL, key and currency are configured on the plugin side, and you can define other services; `/balance <service>` picks one); without that tool it falls back to the chat model endpoint's DeepSeek `/user/balance` (which fails on other providers).
 The recent-message window is trimmed in batches (the rolling summary cuts from 125% down to 60% in one go) instead of dropping one message per turn, which keeps the prompt prefix stable and improves cache hits. `RECENT_TOKENS` is a target; the actual window fluctuates between roughly 60% and 125% of it.
 
 ### Building in restricted environments

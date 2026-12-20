@@ -457,3 +457,51 @@ func TestNudgeHappensAtMostOnceAndNotForReportsOrWithoutTools(t *testing.T) {
 		t.Fatalf("calls=%d last=%q (one nudge, then the reply goes out)", len(chat.Calls), tg.last())
 	}
 }
+
+const balanceTools = `{"tools":[{"name":"api_balance","description":"余额","parameters":{"type":"object","properties":{"service":{"type":"string"}}}}]}`
+
+func TestBalanceCommandPrefersThePluginTool(t *testing.T) {
+	p := newFakePlugin(t, "", balanceTools)
+	p.handler = func(name string, body map[string]any) (int, any) {
+		args, _ := body["arguments"].(map[string]any)
+		svc, _ := args["service"].(string)
+		return 200, map[string]any{"text": "deepseek 余额 12.34 CNY(" + svc + ")"}
+	}
+	tg := &fakeTG{}
+	app := newPluginApp(t, &testutil.ToolChat{Script: []llm.Result{{Text: "x"}}}, tg, []string{p.URL}, "", nil)
+	app.Handle(context.Background(), msg(42, "/balance"))
+	if got := tg.last(); got != "余额：deepseek 余额 12.34 CNY()" {
+		t.Fatalf("%q", got)
+	}
+	app.Handle(context.Background(), msg(42, "/balance deepseek"))
+	if got := tg.last(); !strings.Contains(got, "CNY(deepseek)") {
+		t.Fatalf("service argument not passed: %q", got)
+	}
+}
+
+func TestBalanceCommandShowsPluginFailureAsIs(t *testing.T) {
+	p := newFakePlugin(t, "", balanceTools)
+	p.handler = func(string, map[string]any) (int, any) {
+		return 400, map[string]any{"error": "账户没有 CNY 余额"}
+	}
+	tg := &fakeTG{}
+	app := newPluginApp(t, &testutil.ToolChat{Script: []llm.Result{{Text: "x"}}}, tg, []string{p.URL}, "", nil)
+	app.Handle(context.Background(), msg(42, "/balance"))
+	if got := tg.last(); !strings.HasPrefix(got, "插件调用失败") || !strings.Contains(got, "账户没有 CNY 余额") {
+		t.Fatalf("%q", got)
+	}
+}
+
+func TestBalanceCommandFallsBackWithoutThePluginTool(t *testing.T) {
+	p := newFakePlugin(t, "", pluginTools) // no api_balance
+	p.handler = func(string, map[string]any) (int, any) {
+		t.Error("plugin must not be called")
+		return 200, map[string]any{}
+	}
+	tg := &fakeTG{}
+	app := newPluginApp(t, &testutil.ToolChat{Script: []llm.Result{{Text: "x"}}}, tg, []string{p.URL}, "", nil)
+	app.Handle(context.Background(), msg(42, "/balance"))
+	if got := tg.last(); !strings.Contains(got, "不支持查询余额") {
+		t.Fatalf("%q", got)
+	}
+}
